@@ -1,3 +1,22 @@
-﻿<ContentPage x:Class="Maui.Controls.Sample.MainPage"
-             xmlns:local="clr-namespace:Maui.Controls.Sample">
+﻿<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Maui.Controls.Sample.MainPage"
+             Title="Issue 41296">
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="8">
+            <Label Text="Issue 41296: subscriber exceptions" FontAttributes="Bold" />
+            <Button Text="Run original bug leg"
+                    AutomationId="RunBugLeg"
+                    Clicked="OnRunBugLeg" />
+            <Button Text="Run original plain-event control"
+                    AutomationId="RunControlLeg"
+                    Clicked="OnRunControlLeg" />
+            <Label x:Name="BugResult" AutomationId="BugResult" Text="Bug leg not run" />
+            <Label x:Name="ControlResult" AutomationId="ControlResult" Text="Control not run" />
+            <Label x:Name="WeakResult" AutomationId="WeakResult" Text="WeakEventManager: not run" />
+            <Label x:Name="CommandResult" AutomationId="CommandResult" Text="Command: not run" />
+            <Label x:Name="VisualResult" AutomationId="VisualResult" Text="VisualDiagnostics: not run" />
+            <Label x:Name="BindingResult" AutomationId="BindingResult" Text="BindingDiagnostics: not run" />
+        </VerticalStackLayout>
+    </ScrollView>
 </ContentPage>
