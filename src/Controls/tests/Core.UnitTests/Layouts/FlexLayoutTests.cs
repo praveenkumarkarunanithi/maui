@@ -573,5 +573,61 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(view.Frame.Width, handlerMeasuredWidth);
 			Assert.Equal(360, handlerMeasuredWidth);
 		}
+
+		[Theory]
+		[InlineData(FlexDirection.Row, FlexWrap.Wrap, 300)]
+		[InlineData(FlexDirection.RowReverse, FlexWrap.Wrap, 300)]
+		[InlineData(FlexDirection.Column, FlexWrap.Wrap, 300)]
+		[InlineData(FlexDirection.ColumnReverse, FlexWrap.Wrap, 300)]
+		[InlineData(FlexDirection.Row, FlexWrap.NoWrap, 300)]
+		[InlineData(FlexDirection.Column, FlexWrap.NoWrap, 300)]
+		[InlineData(FlexDirection.Row, FlexWrap.Wrap, 0)]
+		[InlineData(FlexDirection.Column, FlexWrap.Wrap, 0)]
+		[InlineData(FlexDirection.Row, FlexWrap.Wrap, 10)]
+		[InlineData(FlexDirection.Column, FlexWrap.Wrap, 10)]
+		public void ExplicitSizeWithMarginIsMeasuredAtArrangedSize(FlexDirection direction, FlexWrap wrap, double extraSpace)
+		{
+			var root = new Grid();
+			var layout = new FlexLayout
+			{
+				Direction = direction,
+				Wrap = wrap,
+				AlignItems = FlexAlignItems.Center
+			};
+			root.Add(layout);
+
+			var view = new Border
+			{
+				WidthRequest = 100,
+				HeightRequest = 100,
+				Margin = new Thickness(5, 10, 15, 20)
+			};
+			var handler = Substitute.For<IViewHandler>();
+			var measured = Size.Zero;
+			handler.GetDesiredSize(Arg.Any<double>(), Arg.Any<double>())
+				.Returns(args =>
+				{
+					measured = new Size(
+						Math.Min(view.WidthRequest, args.ArgAt<double>(0)),
+						Math.Min(view.HeightRequest, args.ArgAt<double>(1)));
+					return measured;
+				});
+			view.Handler = handler;
+			layout.Add(view);
+
+			for (int i = 0; i < 2; i++)
+			{
+				var width = view.WidthRequest + view.Margin.HorizontalThickness + extraSpace;
+				var height = view.HeightRequest + view.Margin.VerticalThickness + extraSpace;
+				layout.CrossPlatformMeasure(width, height);
+				layout.CrossPlatformArrange(new Rect(0, 0, width, height));
+
+				Assert.Equal(new Size(view.WidthRequest, view.HeightRequest), measured);
+				Assert.Equal(measured, view.Frame.Size);
+
+				view.WidthRequest = 150;
+				view.HeightRequest = 120;
+			}
+		}
 	}
 }
