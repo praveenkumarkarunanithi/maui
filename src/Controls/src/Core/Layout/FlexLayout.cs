@@ -15,6 +15,8 @@ namespace Microsoft.Maui.Controls
 	{
 		Flex.Item _root;
 
+		internal virtual FlexLayoutManager2 IndependentManager => null;
+
 		/// <summary>Bindable property for attached property <see cref="Direction"/>.</summary>
 		public static readonly BindableProperty DirectionProperty =
 			BindableProperty<FlexDirection>.CreateCompatible(nameof(Direction), typeof(FlexLayout), FlexDirection.Row,
@@ -200,83 +202,107 @@ namespace Microsoft.Maui.Controls
 		{
 			if (MarkFlexItemPropertiesDirty(bindable))
 				((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.Undefined);
+			else
+				InvalidateIndependentFlexParent(bindable);
 		}
 
 		static void OnGrowPropertyChanged(BindableObject bindable, float oldValue, float newValue)
 		{
 			if (MarkFlexItemPropertiesDirty(bindable))
 				((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
+			else
+				InvalidateIndependentFlexParent(bindable);
 		}
 
 		static void OnShrinkPropertyChanged(BindableObject bindable, float oldValue, float newValue)
 		{
 			if (MarkFlexItemPropertiesDirty(bindable))
 				((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
+			else
+				InvalidateIndependentFlexParent(bindable);
 		}
 
 		static void OnAlignSelfPropertyChanged(BindableObject bindable, FlexAlignSelf oldValue, FlexAlignSelf newValue)
 		{
 			if (MarkFlexItemPropertiesDirty(bindable))
 				((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
+			else
+				InvalidateIndependentFlexParent(bindable);
 		}
 
 		static void OnBasisPropertyChanged(BindableObject bindable, FlexBasis oldValue, FlexBasis newValue)
 		{
 			if (MarkFlexItemPropertiesDirty(bindable))
 				((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
+			else
+				InvalidateIndependentFlexParent(bindable);
+		}
+
+		static void InvalidateIndependentFlexParent(BindableObject bindable)
+		{
+			if (bindable is VisualElement { Parent: FlexLayout { IndependentManager: not null } parent })
+				parent.InvalidateMeasure();
 		}
 
 		static void OnDirectionPropertyChanged(BindableObject bindable, FlexDirection oldValue, FlexDirection newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
-			if (flexLayout._root == null)
+			if (flexLayout._root != null)
+				flexLayout._root.Direction = (Flex.Direction)newValue;
+			else if (flexLayout.IndependentManager == null)
 				return;
-			flexLayout._root.Direction = (Flex.Direction)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
 		static void OnJustifyContentPropertyChanged(BindableObject bindable, FlexJustify oldValue, FlexJustify newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
-			if (flexLayout._root == null)
+			if (flexLayout._root != null)
+				flexLayout._root.JustifyContent = (Flex.Justify)newValue;
+			else if (flexLayout.IndependentManager == null)
 				return;
-			flexLayout._root.JustifyContent = (Flex.Justify)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
 		static void OnAlignContentPropertyChanged(BindableObject bindable, FlexAlignContent oldValue, FlexAlignContent newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
-			if (flexLayout._root == null)
+			if (flexLayout._root != null)
+				flexLayout._root.AlignContent = (Flex.AlignContent)newValue;
+			else if (flexLayout.IndependentManager == null)
 				return;
-			flexLayout._root.AlignContent = (Flex.AlignContent)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
 		static void OnAlignItemsPropertyChanged(BindableObject bindable, FlexAlignItems oldValue, FlexAlignItems newValue)
 		{
 			var flexLayout = (FlexLayout)bindable;
-			if (flexLayout._root == null)
+			if (flexLayout._root != null)
+				flexLayout._root.AlignItems = (Flex.AlignItems)newValue;
+			else if (flexLayout.IndependentManager == null)
 				return;
-			flexLayout._root.AlignItems = (Flex.AlignItems)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
 		static void OnPositionPropertyChanged(BindableObject bindable, FlexPosition oldValue, FlexPosition newValue)
 		{
 			var flexLayout = (FlexLayout)bindable;
-			if (flexLayout._root == null)
+			if (flexLayout._root != null)
+				flexLayout._root.Position = (Flex.Position)newValue;
+			else if (flexLayout.IndependentManager == null)
 				return;
-			flexLayout._root.Position = (Flex.Position)newValue;
+			else if (GetFlexItem(bindable) is Flex.Item parentItem)
+				parentItem.Position = (Flex.Position)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
 		static void OnWrapPropertyChanged(BindableObject bindable, FlexWrap oldValue, FlexWrap newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
-			if (flexLayout._root == null)
+			if (flexLayout._root != null)
+				flexLayout._root.Wrap = (Flex.Wrap)newValue;
+			else if (flexLayout.IndependentManager == null)
 				return;
-			flexLayout._root.Wrap = (Flex.Wrap)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
@@ -316,7 +342,10 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<int>)OrderProperty, order);
 					break;
 				default:
+					var orderChanged = GetViewInfo(view).Order != order;
 					GetViewInfo(view).Order = order;
+					if (orderChanged && IndependentManager != null)
+						InvalidateMeasure();
 					break;
 			}
 		}
@@ -338,7 +367,10 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<float>)GrowProperty, grow);
 					break;
 				default:
+					var growChanged = GetViewInfo(view).Grow != grow;
 					GetViewInfo(view).Grow = grow;
+					if (growChanged && IndependentManager != null)
+						InvalidateMeasure();
 					break;
 			}
 		}
@@ -360,7 +392,10 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<float>)ShrinkProperty, shrink);
 					break;
 				default:
+					var shrinkChanged = GetViewInfo(view).Shrink != shrink;
 					GetViewInfo(view).Shrink = shrink;
+					if (shrinkChanged && IndependentManager != null)
+						InvalidateMeasure();
 					break;
 			}
 		}
@@ -382,7 +417,10 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty, alignSelf);
 					break;
 				default:
+					var alignChanged = GetViewInfo(view).AlignSelf != alignSelf;
 					GetViewInfo(view).AlignSelf = alignSelf;
+					if (alignChanged && IndependentManager != null)
+						InvalidateMeasure();
 					break;
 			}
 		}
@@ -404,7 +442,10 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<FlexBasis>)BasisProperty, basis);
 					break;
 				default:
+					var basisChanged = GetViewInfo(view).Basis != basis;
 					GetViewInfo(view).Basis = basis;
+					if (basisChanged && IndependentManager != null)
+						InvalidateMeasure();
 					break;
 			}
 		}
@@ -511,11 +552,23 @@ namespace Microsoft.Maui.Controls
 		// And we need to disable the public API analyzer briefly, because it doesn't understand hiding.
 		new public Graphics.Size CrossPlatformMeasure(double widthConstraint, double heightConstraint)
 		{
+			if (IndependentManager != null)
+			{
+				InMeasureMode = true;
+				try
+				{
+					return base.CrossPlatformMeasure(widthConstraint, heightConstraint);
+				}
+				finally
+				{
+					InMeasureMode = false;
+				}
+			}
+
 			if (_root == null)
 				return Graphics.Size.Zero;
 
 			var layoutManager = _layoutManager ??= CreateLayoutManager();
-
 			InMeasureMode = true;
 			var result = layoutManager.Measure(widthConstraint, heightConstraint);
 			InMeasureMode = false;
@@ -527,6 +580,14 @@ namespace Microsoft.Maui.Controls
 
 		void AddFlexItem(int index, IView child)
 		{
+			if (IndependentManager is { } manager)
+			{
+				if (child is not BindableObject)
+					_viewInfo.Add(child, new FlexInfo { Shrink = 1, Basis = FlexBasis.Auto });
+				manager.ChildrenChanged();
+				return;
+			}
+
 			if (_root == null)
 				return;
 
@@ -537,9 +598,13 @@ namespace Microsoft.Maui.Controls
 				(_viewInfo ??= new()).Add(child, new FlexInfo());
 			}
 
-			var item = (child as FlexLayout)?._root ?? new Flex.Item();
+			var childLayout = child as FlexLayout;
+			var item = childLayout?._root ?? new Flex.Item();
 			InitItemProperties(child, item);
-			if (child is not FlexLayout)
+			bool independentChild = childLayout?.IndependentManager != null;
+			if (independentChild)
+				item.Position = (Flex.Position)childLayout.Position;
+			if (childLayout == null || independentChild)
 			{
 				item.SelfSizing = (Flex.Item it, ref float w, ref float h, bool inMeasureMode) =>
 				{
@@ -624,6 +689,13 @@ namespace Microsoft.Maui.Controls
 
 		void RemoveFlexItem(IView child)
 		{
+			if (IndependentManager is { } manager)
+			{
+				_viewInfo.Remove(child);
+				manager.ChildrenChanged();
+				return;
+			}
+
 			if (_root == null)
 				return;
 
@@ -647,7 +719,7 @@ namespace Microsoft.Maui.Controls
 		}
 
 		public Graphics.Rect GetFlexFrame(IView view) =>
-			GetFlexItem(view)?.GetFrame() ?? Graphics.Rect.Zero;
+			IndependentManager?.GetFrame(view) ?? GetFlexItem(view)?.GetFrame() ?? Graphics.Rect.Zero;
 
 		void EnsureFlexItemPropertiesUpdated()
 		{
@@ -692,6 +764,12 @@ namespace Microsoft.Maui.Controls
 
 		public void Layout(double width, double height)
 		{
+			if (IndependentManager is { } manager)
+			{
+				manager.Calculate(width, height, InMeasureMode);
+				return;
+			}
+
 			if (_root == null)
 				return;
 
@@ -708,6 +786,9 @@ namespace Microsoft.Maui.Controls
 		protected override void OnParentSet()
 		{
 			base.OnParentSet();
+			if (IndependentManager != null)
+				return;
+
 			if (Parent != null && _root == null)
 				PopulateLayout();
 			else if (Parent == null && _root != null)
@@ -767,6 +848,13 @@ namespace Microsoft.Maui.Controls
 		protected override void OnClear()
 		{
 			base.OnClear();
+			if (IndependentManager is { } manager)
+			{
+				_viewInfo.Clear();
+				manager.ChildrenChanged();
+				return;
+			}
+
 			ClearLayout();
 			PopulateLayout();
 		}

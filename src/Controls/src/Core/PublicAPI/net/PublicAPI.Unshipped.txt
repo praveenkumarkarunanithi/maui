@@ -470,3 +470,12 @@ static Microsoft.Maui.Controls.PromptTextSelection.None.get -> Microsoft.Maui.Co
 *REMOVED*Microsoft.Maui.Controls.ShellContent.~ShellContent() -> void
 *REMOVED*Microsoft.Maui.Controls.SwipeView.~SwipeView() -> void
 *REMOVED*Microsoft.Maui.Controls.VisualElement.~VisualElement() -> void
+Microsoft.Maui.Controls.FlexLayout2
+Microsoft.Maui.Controls.FlexLayout2.ColumnGap.get -> double
+Microsoft.Maui.Controls.FlexLayout2.ColumnGap.set -> void
+Microsoft.Maui.Controls.FlexLayout2.FlexLayout2() -> void
+Microsoft.Maui.Controls.FlexLayout2.RowGap.get -> double
+Microsoft.Maui.Controls.FlexLayout2.RowGap.set -> void
+~override Microsoft.Maui.Controls.FlexLayout2.CreateLayoutManager() -> Microsoft.Maui.Layouts.ILayoutManager
+~static readonly Microsoft.Maui.Controls.FlexLayout2.ColumnGapProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.FlexLayout2.RowGapProperty -> Microsoft.Maui.Controls.BindableProperty
