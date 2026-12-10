@@ -7,17 +7,9 @@ namespace Microsoft.Maui.Layouts
 {
 	internal sealed class FlexLayoutManager2(IFlexLayout layout) : LayoutManager(layout)
 	{
-		Item[] _items = [];
-		Line[] _lines = [];
-		Measurement[] _measurements = [];
-		Rect[] _frames = [];
-		ShrinkWeight[] _shrinkWeights = [];
-		int _frameCount;
-		int _measurementCount;
+		Pass _completedPass = new();
+		int _passDepth;
 		int _childrenVersion;
-		int _pendingMeasureLines;
-		bool _measuredVertically;
-		Size _measuredGaps;
 
 		public double RowGap { get; set; }
 		public double ColumnGap { get; set; }
@@ -44,62 +36,91 @@ namespace Microsoft.Maui.Layouts
 		public override Size ArrangeChildren(Rect bounds)
 		{
 			var padding = layout.Padding;
-			int version = _childrenVersion;
-			Calculate(bounds.Width - padding.HorizontalThickness, bounds.Height - padding.VerticalThickness, measure: false);
-			double left = bounds.X + padding.Left;
-			double top = bounds.Y + padding.Top;
-			for (int i = 0; i < _frameCount && version == _childrenVersion; i++)
-			{
-				var child = layout[i];
-				if (child.Visibility != Visibility.Collapsed)
-					child.Arrange(_frames[i].Offset(left, top));
-			}
-
+			Calculate(bounds.Width - padding.HorizontalThickness, bounds.Height - padding.VerticalThickness,
+				measure: false, new Point(bounds.X + padding.Left, bounds.Y + padding.Top));
 			return bounds.Size;
 		}
 
 		internal void ChildrenChanged()
 		{
 			_childrenVersion++;
-			_frameCount = 0;
-			_measurementCount = 0;
-			_pendingMeasureLines = 0;
+			_completedPass.FrameCount = 0;
+			_completedPass.MeasurementCount = 0;
+			_completedPass.PendingPlacement = null;
 		}
 
 		internal Rect GetFrame(IView view)
 		{
-			if (_pendingMeasureLines > 0)
+			if (_completedPass.PendingPlacement is { } placement)
 			{
-				PlaceItems(_pendingMeasureLines, 0, 0, _measuredGaps.Width, _measuredGaps.Height,
-					0, _measuredVertically, FlexWrap.NoWrap, measure: true);
-				_pendingMeasureLines = 0;
+				PlaceItems(ref _completedPass, placement);
+				_completedPass.PendingPlacement = null;
 			}
 
-			for (int i = 0; i < _frameCount; i++)
+			for (int i = 0; i < _completedPass.FrameCount; i++)
 			{
 				if (ReferenceEquals(layout[i], view))
-					return _frames[i];
+					return _completedPass.Frames[i];
 			}
 			return Rect.Zero;
 		}
 
-		internal Size Calculate(double width, double height, bool measure)
+		internal Size Calculate(double width, double height, bool measure, Point? arrangeOrigin = null)
 		{
-			bool vertical = layout.Direction is FlexDirection.Column or FlexDirection.ColumnReverse;
+			// Child callbacks can reenter this manager. Only the outer pass may reuse its buffers.
+			var pass = _passDepth == 0 ? _completedPass : new Pass();
+			int version = _childrenVersion;
+			_passDepth++;
+			_completedPass.FrameCount = 0;
+			_completedPass.PendingPlacement = null;
+			try
+			{
+				var size = Calculate(ref pass, width, height, measure);
+				if (version == _childrenVersion)
+				{
+					_completedPass = pass;
+					if (arrangeOrigin is { } origin)
+					{
+						for (int i = 0; i < pass.FrameCount && version == _childrenVersion; i++)
+						{
+							var child = layout[i];
+							if (child.Visibility != Visibility.Collapsed)
+								child.Arrange(pass.Frames[i].Offset(origin.X, origin.Y));
+						}
+						if (version == _childrenVersion)
+							_completedPass = pass;
+					}
+				}
+				return size;
+			}
+			finally
+			{
+				_passDepth--;
+			}
+		}
+
+		Size Calculate(ref Pass pass, double width, double height, bool measure)
+		{
+			var direction = layout.Direction;
+			bool vertical = direction is FlexDirection.Column or FlexDirection.ColumnReverse;
 			double mainLimit = Math.Max(0, vertical ? height : width);
 			double crossLimit = Math.Max(0, vertical ? width : height);
 			double mainGap = vertical ? RowGap : ColumnGap;
 			double crossGap = vertical ? ColumnGap : RowGap;
 			var wrapMode = layout.Wrap;
+			var justify = layout.JustifyContent;
+			var alignContent = layout.AlignContent;
 			bool wrap = wrapMode != FlexWrap.NoWrap && !double.IsPositiveInfinity(mainLimit);
 			int count = layout.Count;
-			EnsureCapacity(ref _items, count);
-			EnsureCapacity(ref _frames, count);
-			EnsureCapacity(ref _measurements, count);
+			EnsureCapacity(ref pass.Items, count);
+			EnsureCapacity(ref pass.Frames, count);
+			EnsureCapacity(ref pass.Measurements, count);
 			if (measure)
-				_measurementCount = 0;
+				pass.MeasurementCount = 0;
 
-			int itemCount = CollectItems(count, mainLimit, crossLimit, vertical, measure);
+			int itemCount = CollectItems(ref pass, count);
+			MeasureItems(ref pass, itemCount, mainLimit, crossLimit, vertical, measure);
+			bool stretch = !measure && wrapMode == FlexWrap.NoWrap && !double.IsPositiveInfinity(crossLimit);
 			int lineCount = 0;
 			double desiredMain = 0;
 			double desiredCross = 0;
@@ -113,66 +134,90 @@ namespace Microsoft.Maui.Layouts
 #endif
 			for (int i = 0; i < itemCount; i++)
 			{
-				ref var item = ref _items[i];
+				ref var item = ref pass.Items[i];
 				double outerMain = item.Main + item.MainLeading + item.MainTrailing;
 				if (wrap && i > first && line.Main + mainGap + outerMain > mainLimit + wrapTolerance)
 				{
-					FinishLine(first, i, line, mainLimit, vertical, ref lineCount, ref desiredMain, ref desiredCross);
+					FinishLine(ref pass, first, i, line, mainLimit, vertical, stretch, ref lineCount, ref desiredMain, ref desiredCross);
 					first = i;
 					line = default;
 				}
 				line.Main += outerMain + (i == first ? 0 : mainGap);
-				line.Grow += item.Grow;
-				line.Shrink += item.Shrink * item.Main;
-				if (item.Main > 0)
-					line.MaxShrink = Math.Max(line.MaxShrink, item.Shrink);
 			}
 			if (itemCount > first)
-				FinishLine(first, itemCount, line, mainLimit, vertical, ref lineCount, ref desiredMain, ref desiredCross);
+				FinishLine(ref pass, first, itemCount, line, mainLimit, vertical, stretch, ref lineCount, ref desiredMain, ref desiredCross);
 			desiredCross += Math.Max(0, lineCount - 1) * crossGap;
 
+			var placement = new Placement(lineCount, mainLimit, crossLimit, mainGap, crossGap, desiredCross,
+				direction, wrapMode, justify, alignContent);
+			pass.FrameCount = count;
+			pass.MeasurementCount = count;
+			pass.PendingPlacement = null;
 			if (measure)
 			{
-				// Desired size comes from line extents. Build measurement frames only for IFlexLayout callers that ask for them.
-				_pendingMeasureLines = lineCount;
-				_measuredVertically = vertical;
-				_measuredGaps = new Size(mainGap, crossGap);
+				// Desired size is independent of alignment; materialize aligned frames only on request.
+				pass.PendingPlacement = placement;
 			}
 			else
 			{
-				_pendingMeasureLines = 0;
-				PlaceItems(lineCount, mainLimit, crossLimit, mainGap, crossGap, desiredCross, vertical, wrapMode, measure: false);
+				PlaceItems(ref pass, placement);
 			}
-			_frameCount = count;
-			_measurementCount = count;
 			return vertical ? new Size(desiredCross, desiredMain) : new Size(desiredMain, desiredCross);
 		}
 
-		int CollectItems(int count, double mainLimit, double crossLimit, bool vertical, bool measure)
+		int CollectItems(ref Pass pass, int count)
 		{
 			int itemCount = 0;
 			int previousOrder = int.MinValue;
 			bool sorted = true;
-			var alignItems = measure ? FlexAlignItems.Start : layout.AlignItems;
+			var alignItems = layout.AlignItems;
 			for (int i = 0; i < count; i++)
 			{
 				var child = layout[i];
 				if (child.Visibility == Visibility.Collapsed)
 				{
-					_frames[i] = Rect.Zero;
-					_measurements[i] = default;
+					pass.Frames[i] = Rect.Zero;
+					pass.Measurements[i] = default;
 					continue;
 				}
 
-				double width = child.Width;
-				double height = child.Height;
 				if (child is IFlexLayout { Position: FlexPosition.Absolute })
 				{
-					_frames[i] = new Rect(0, 0, IsExplicit(width) ? width : 0, IsExplicit(height) ? height : 0);
-					_measurements[i] = default;
+					double width = child.Width;
+					double height = child.Height;
+					pass.Frames[i] = new Rect(0, 0, IsExplicit(width) ? width : 0, IsExplicit(height) ? height : 0);
+					pass.Measurements[i] = default;
 					continue;
 				}
 
+				int order = layout.GetOrder(child);
+				sorted &= order >= previousOrder;
+				previousOrder = order;
+				var align = layout.GetAlignSelf(child);
+				pass.Items[itemCount++] = new Item
+				{
+					Index = i,
+					Order = order,
+					Basis = layout.GetBasis(child),
+					Grow = Weight(layout.GetGrow(child)),
+					Shrink = Weight(layout.GetShrink(child)),
+					Align = align == FlexAlignSelf.Auto ? alignItems : (FlexAlignItems)align
+				};
+			}
+
+			if (!sorted)
+				Array.Sort(pass.Items, 0, itemCount);
+			return itemCount;
+		}
+
+		void MeasureItems(ref Pass pass, int itemCount, double mainLimit, double crossLimit, bool vertical, bool measure)
+		{
+			for (int i = 0; i < itemCount; i++)
+			{
+				ref var item = ref pass.Items[i];
+				var child = layout[item.Index];
+				double width = child.Width;
+				double height = child.Height;
 				double mainRequest = vertical ? height : width;
 				double crossRequest = vertical ? width : height;
 				double explicitCross = IsExplicit(crossRequest) ? crossRequest : double.NaN;
@@ -182,8 +227,8 @@ namespace Microsoft.Maui.Layouts
 				if (!double.IsNaN(explicitCross))
 					crossOffer = Math.Min(crossOffer, explicitCross);
 
-				ref var cache = ref _measurements[i];
-				bool hasMeasurement = i < _measurementCount && cache.Valid;
+				ref var cache = ref pass.Measurements[item.Index];
+				bool hasMeasurement = item.Index < pass.MeasurementCount && cache.Valid;
 				bool isImage = child is IImage;
 				double offerMain = isImage ? double.PositiveInfinity : mainOffer;
 				double offerCross = isImage ? double.PositiveInfinity : crossOffer;
@@ -202,7 +247,7 @@ namespace Microsoft.Maui.Layouts
 				double naturalMain = vertical ? cache.Natural.Height : cache.Natural.Width;
 				double naturalCross = vertical ? cache.Natural.Width : cache.Natural.Height;
 				double main = IsExplicit(mainRequest) ? mainRequest : naturalMain;
-				var basis = layout.GetBasis(child);
+				var basis = item.Basis;
 				bool hasBasis = !basis.IsAuto && (!basis.IsRelative || !double.IsPositiveInfinity(mainLimit));
 				if (hasBasis)
 				{
@@ -210,33 +255,20 @@ namespace Microsoft.Maui.Layouts
 					main = length - (vertical ? margin.VerticalThickness : margin.HorizontalThickness);
 				}
 
-				int order = layout.GetOrder(child);
-				sorted &= order >= previousOrder;
-				previousOrder = order;
-				var align = measure ? FlexAlignSelf.Auto : layout.GetAlignSelf(child);
-				_items[itemCount++] = new Item
-				{
-					Index = i,
-					Order = order,
-					Main = Math.Max(0, main),
-					Cross = Math.Max(0, double.IsNaN(explicitCross) ? naturalCross : explicitCross),
-					NaturalMain = naturalMain,
-					CrossOffer = crossOffer,
-					ExplicitCross = !double.IsNaN(explicitCross),
-					HasBasis = hasBasis,
-					Grow = Weight(layout.GetGrow(child)),
-					Shrink = Weight(layout.GetShrink(child)),
-					MainLeading = vertical ? margin.Top : margin.Left,
-					MainTrailing = vertical ? margin.Bottom : margin.Right,
-					CrossLeading = vertical ? margin.Left : margin.Top,
-					CrossTrailing = vertical ? margin.Right : margin.Bottom,
-					Align = align == FlexAlignSelf.Auto ? alignItems : (FlexAlignItems)align
-				};
+				item.Minimum = Math.Max(0, Dimension.ResolveMinimum(vertical ? child.MinimumHeight : child.MinimumWidth));
+				double maximum = vertical ? child.MaximumHeight : child.MaximumWidth;
+				item.Maximum = double.IsNaN(maximum) ? double.PositiveInfinity : Math.Max(item.Minimum, maximum);
+				item.Main = item.BaseMain = Math.Clamp(main, item.Minimum, item.Maximum);
+				item.Cross = Math.Max(0, double.IsNaN(explicitCross) ? naturalCross : explicitCross);
+				item.NaturalMain = naturalMain;
+				item.CrossOffer = crossOffer;
+				item.ExplicitCross = !double.IsNaN(explicitCross);
+				item.AdjustedBasis = hasBasis || item.Main != Math.Max(0, main);
+				item.MainLeading = vertical ? margin.Top : margin.Left;
+				item.MainTrailing = vertical ? margin.Bottom : margin.Right;
+				item.CrossLeading = vertical ? margin.Left : margin.Top;
+				item.CrossTrailing = vertical ? margin.Right : margin.Bottom;
 			}
-
-			if (!sorted)
-				Array.Sort(_items, 0, itemCount);
-			return itemCount;
 		}
 
 		static bool NeedsNewBasis(in Measurement previous, bool vertical, double main, double cross)
@@ -247,95 +279,108 @@ namespace Microsoft.Maui.Layouts
 			double measuredMain = vertical ? previous.Natural.Height : previous.Natural.Width;
 			double measuredCross = vertical ? previous.Natural.Width : previous.Natural.Height;
 			return (main != previous.InitialMainOffer && measuredMain >= Math.Min(main, previous.InitialMainOffer))
-				|| (cross != previous.InitialCrossOffer && measuredCross >= Math.Min(cross, previous.InitialCrossOffer));
+				|| (cross != previous.InitialCrossOffer &&
+					(cross < previous.InitialCrossOffer && !vertical
+						? measuredCross > cross
+						: measuredCross >= Math.Min(cross, previous.InitialCrossOffer)));
 		}
 
-		void FinishLine(int first, int end, Line line, double mainLimit, bool vertical,
+		void FinishLine(ref Pass pass, int first, int end, Line line, double mainLimit, bool vertical, bool stretch,
 			ref int lineCount, ref double desiredMain, ref double desiredCross)
 		{
-			double free = double.IsPositiveInfinity(mainLimit) ? 0 : mainLimit - line.Main;
-			double growth = free > 0 && line.Grow > 0 ? free / line.Grow : 0;
-			double reduction = free < 0 && line.Shrink > 0 ? ShrinkRatio(first, end, line, -free) : 0;
+			if (!double.IsPositiveInfinity(mainLimit))
+				DistributeFlex(pass.Items.AsSpan(first, end - first), mainLimit - line.Main);
 			line.First = first;
 			line.End = end;
 
 			for (int i = first; i < end; i++)
 			{
-				ref var item = ref _items[i];
-				double basis = item.Main;
-				item.Main = Math.Max(0, basis + growth * item.Grow - basis * Math.Min(1, reduction * item.Shrink));
-				line.Main += item.Main - basis;
-				ref var cache = ref _measurements[item.Index];
-				bool needsAllocation = item.Main != basis || (item.HasBasis && item.Main != item.NaturalMain) || cache.UsedAllocation;
-				if (needsAllocation)
+				ref var item = ref pass.Items[i];
+				line.Main += item.Main - item.BaseMain;
+				ref var cache = ref pass.Measurements[item.Index];
+				bool allocated = item.Main != item.BaseMain || (item.AdjustedBasis && item.Main != item.NaturalMain) || cache.UsedAllocation;
+				double lastCross = vertical ? cache.Last.Width : cache.Last.Height;
+				// Arranging a row at its measured height does not require another width measurement.
+				bool sameCross = cache.CrossOffer == item.CrossOffer ||
+					(!vertical && item.CrossOffer < cache.CrossOffer && item.CrossOffer == lastCross);
+				if ((allocated && cache.MainOffer != item.Main) ||
+					(!sameCross && (allocated || (stretch && item.Align == FlexAlignItems.Stretch && !item.ExplicitCross))))
 				{
-					if (cache.MainOffer != item.Main || cache.CrossOffer != item.CrossOffer)
-					{
-						cache.Last = MeasureChild(layout[item.Index], vertical, item.Main, item.CrossOffer);
-						cache.MainOffer = item.Main;
-						cache.CrossOffer = item.CrossOffer;
-					}
-					cache.UsedAllocation = true;
-					if (!item.ExplicitCross)
-						item.Cross = Math.Max(0, vertical ? cache.Last.Width : cache.Last.Height);
+					cache.Last = MeasureChild(layout[item.Index], vertical, item.Main, item.CrossOffer);
+					cache.MainOffer = item.Main;
+					cache.CrossOffer = item.CrossOffer;
 				}
+				cache.UsedAllocation = allocated;
+				if (allocated && !item.ExplicitCross)
+					item.Cross = Math.Max(0, vertical ? cache.Last.Width : cache.Last.Height);
 
 				line.Cross = Math.Max(line.Cross, item.Cross + item.CrossLeading + item.CrossTrailing);
 			}
 
-			EnsureCapacity(ref _lines, lineCount + 1);
-			_lines[lineCount++] = line;
+			EnsureCapacity(ref pass.Lines, lineCount + 1);
+			pass.Lines[lineCount++] = line;
 			desiredMain = Math.Max(desiredMain, line.Main);
 			desiredCross += line.Cross;
 		}
 
-		double ShrinkRatio(int first, int end, Line line, double deficit)
+		static void DistributeFlex(Span<Item> items, double free)
 		{
-			double ratio = deficit / line.Shrink;
-			if (ratio * line.MaxShrink <= 1)
-				return ratio;
+			bool grow = free > 0;
+			double remaining = Math.Abs(free);
+			// Freeze clamped items after each round, keeping shrink weights based on the original sizes.
+			while (remaining > 0)
+			{
+				double factors = 0;
+				foreach (ref readonly var item in items)
+				{
+					if (grow ? item.Main < item.Maximum : item.Main > item.Minimum)
+						factors += grow ? item.Grow : item.Shrink * item.BaseMain;
+				}
+				if (factors <= 0)
+					break;
 
-			// When a child reaches zero, remove it from the weighted distribution.
-			// Visit saturation thresholds in order instead of repeatedly rescanning the line.
-			EnsureCapacity(ref _shrinkWeights, end - first);
-			int count = 0;
-			for (int i = first; i < end; i++)
-			{
-				ref var item = ref _items[i];
-				if (item.Shrink > 0 && item.Main > 0)
-					_shrinkWeights[count++] = new ShrinkWeight(item.Shrink, item.Main);
+				bool clamped = false;
+				double round = remaining;
+				foreach (ref var item in items)
+				{
+					double capacity = grow ? item.Maximum - item.Main : item.Main - item.Minimum;
+					double factor = grow ? item.Grow : item.Shrink * item.BaseMain;
+					if (capacity <= 0 || factor <= 0)
+						continue;
+
+					double share = round * (factor / factors);
+					if (share >= capacity)
+					{
+						item.Main = grow ? item.Maximum : item.Minimum;
+						remaining -= capacity;
+						clamped = true;
+					}
+					else
+					{
+						item.Main += grow ? share : -share;
+						remaining -= share;
+					}
+				}
+				if (!clamped)
+					break;
 			}
-			Array.Sort(_shrinkWeights, 0, count);
-			double weight = line.Shrink;
-			for (int i = 0; i < count; i++)
-			{
-				var item = _shrinkWeights[i];
-				if (ratio * item.Factor <= 1)
-					return ratio;
-				deficit -= item.Size;
-				weight -= item.Size * item.Factor;
-				if (weight <= 0 || i == count - 1)
-					return double.MaxValue;
-				ratio = deficit / weight;
-			}
-			return ratio;
 		}
 
-		void PlaceItems(int lineCount, double mainLimit, double crossLimit, double mainGap, double crossGap,
-			double desiredCross, bool vertical, FlexWrap wrap, bool measure)
+		static void PlaceItems(ref Pass pass, Placement placement)
 		{
+			var (lineCount, mainLimit, crossLimit, mainGap, crossGap, desiredCross, direction, wrap, justify, align) = placement;
+			bool vertical = direction is FlexDirection.Column or FlexDirection.ColumnReverse;
 			bool boundedMain = !double.IsPositiveInfinity(mainLimit);
 			bool boundedCross = !double.IsPositiveInfinity(crossLimit);
-			bool reverse = !measure && layout.Direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
-			bool crossReverse = !measure && wrap == FlexWrap.Reverse;
+			bool reverse = direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
+			bool crossReverse = wrap == FlexWrap.Reverse;
 			bool singleLine = wrap == FlexWrap.NoWrap;
 			double lineGrowth = 0;
 			double crossOffset = 0;
 			double lineSpacing = 0;
-			if (!measure && !singleLine && boundedCross && lineCount != 0)
+			if (!singleLine && boundedCross && lineCount != 0)
 			{
 				double free = Math.Max(0, crossLimit - desiredCross);
-				var align = layout.AlignContent;
 				if (align == FlexAlignContent.Stretch)
 					lineGrowth = free / lineCount;
 				else
@@ -343,52 +388,39 @@ namespace Microsoft.Maui.Layouts
 			}
 
 			double cross = crossReverse ? (boundedCross ? crossLimit : desiredCross) - crossOffset : crossOffset;
-			var justify = layout.JustifyContent;
 			for (int l = 0; l < lineCount; l++)
 			{
-				var line = _lines[l];
-				double lineCross = !measure && singleLine && boundedCross ? crossLimit : line.Cross + lineGrowth;
+				var line = pass.Lines[l];
+				double lineCross = singleLine && boundedCross ? crossLimit : line.Cross + lineGrowth;
 				double crossStart = crossReverse ? cross - lineCross : cross;
 				double main = 0;
 				double spacing = 0;
-				if (!measure && boundedMain)
+				if (boundedMain)
 					(main, spacing) = Distribute(justify, Math.Max(0, mainLimit - line.Main), line.End - line.First);
 				if (reverse)
 					main = (boundedMain ? mainLimit : line.Main) - main;
 
 				for (int i = line.First; i < line.End; i++)
 				{
-					ref var item = ref _items[i];
+					ref var item = ref pass.Items[i];
 					double crossSize = item.Cross;
 					double crossPosition = crossStart + item.CrossLeading;
-					if (!measure)
+					double extra = lineCross - crossSize - item.CrossLeading - item.CrossTrailing;
+					switch (item.Align)
 					{
-						double extra = lineCross - crossSize - item.CrossLeading - item.CrossTrailing;
-						switch (item.Align)
-						{
-							case FlexAlignItems.Stretch when !item.ExplicitCross:
-								crossSize = Math.Max(0, crossSize + extra);
-								if (!singleLine || !boundedCross)
-									break;
-								ref var cache = ref _measurements[item.Index];
-								if (cache.CrossOffer != crossSize)
-								{
-									cache.Last = MeasureChild(layout[item.Index], vertical, item.Main, crossSize);
-									cache.MainOffer = item.Main;
-									cache.CrossOffer = crossSize;
-								}
-								break;
-							case FlexAlignItems.Center:
-								crossPosition += extra / 2;
-								break;
-							case FlexAlignItems.End:
-								crossPosition += extra;
-								break;
-						}
+						case FlexAlignItems.Stretch when !item.ExplicitCross:
+							crossSize = Math.Max(0, lineCross - item.CrossLeading - item.CrossTrailing);
+							break;
+						case FlexAlignItems.Center:
+							crossPosition += extra / 2;
+							break;
+						case FlexAlignItems.End:
+							crossPosition += extra;
+							break;
 					}
 
 					double mainPosition = reverse ? main - item.MainTrailing - item.Main : main + item.MainLeading;
-					_frames[item.Index] = vertical
+					pass.Frames[item.Index] = vertical
 						? new Rect(crossPosition, mainPosition, crossSize, item.Main)
 						: new Rect(mainPosition, crossPosition, item.Main, crossSize);
 					double stride = item.MainLeading + item.Main + item.MainTrailing + mainGap + spacing;
@@ -427,9 +459,10 @@ namespace Microsoft.Maui.Layouts
 		struct Item : IComparable<Item>
 		{
 			public int Index, Order;
-			public double Main, Cross, NaturalMain, CrossOffer, Grow, Shrink;
+			public double Main, BaseMain, Minimum, Maximum, Cross, NaturalMain, CrossOffer, Grow, Shrink;
 			public double MainLeading, MainTrailing, CrossLeading, CrossTrailing;
-			public bool ExplicitCross, HasBasis;
+			public bool ExplicitCross, AdjustedBasis;
+			public FlexBasis Basis;
 			public FlexAlignItems Align;
 
 			public readonly int CompareTo(Item other) => Order == other.Order ? Index.CompareTo(other.Index) : Order.CompareTo(other.Order);
@@ -438,7 +471,7 @@ namespace Microsoft.Maui.Layouts
 		struct Line
 		{
 			public int First, End;
-			public double Main, Cross, Grow, Shrink, MaxShrink;
+			public double Main, Cross;
 		}
 
 		struct Measurement(Size natural, double mainOffer, double crossOffer, bool vertical)
@@ -454,9 +487,17 @@ namespace Microsoft.Maui.Layouts
 			public bool UsedAllocation;
 		}
 
-		readonly record struct ShrinkWeight(double Factor, double Size) : IComparable<ShrinkWeight>
+		readonly record struct Placement(int LineCount, double MainLimit, double CrossLimit, double MainGap, double CrossGap,
+			double DesiredCross, FlexDirection Direction, FlexWrap Wrap, FlexJustify Justify, FlexAlignContent AlignContent);
+
+		struct Pass()
 		{
-			public int CompareTo(ShrinkWeight other) => other.Factor.CompareTo(Factor);
+			public Item[] Items = [];
+			public Line[] Lines = [];
+			public Measurement[] Measurements = [];
+			public Rect[] Frames = [];
+			public int FrameCount, MeasurementCount;
+			public Placement? PendingPlacement;
 		}
 	}
 }

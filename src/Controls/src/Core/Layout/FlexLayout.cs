@@ -554,6 +554,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (IndependentManager != null)
 			{
+				bool wasMeasuring = InMeasureMode;
 				InMeasureMode = true;
 				try
 				{
@@ -561,7 +562,7 @@ namespace Microsoft.Maui.Controls
 				}
 				finally
 				{
-					InMeasureMode = false;
+					InMeasureMode = wasMeasuring;
 				}
 			}
 
