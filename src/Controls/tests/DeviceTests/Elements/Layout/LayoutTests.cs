@@ -227,7 +227,7 @@ namespace Microsoft.Maui.DeviceTests
 
 		async Task FlexLayoutInStackLayoutDoesNotCycle(IStackLayout root, bool useFlexLayout2)
 		{
-			FlexLayout flexLayout = useFlexLayout2 ? new FlexLayout2() : new FlexLayout();
+			var flexLayout = CreateFlexLayout(useFlexLayout2, () => new FlexLayout());
 			var label = new Label { Text = "Hello" };
 
 			flexLayout.Add(label);
@@ -257,7 +257,7 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler(typeof(BoxView), typeof(BoxViewHandler));
 			}));
 
-			var layout = new FlexLayout2
+			var layout = CreateFlexLayout(true, () => new FlexLayout
 			{
 				WidthRequest = 45,
 				HeightRequest = 27,
@@ -269,7 +269,7 @@ namespace Microsoft.Maui.DeviceTests
 				AlignItems = FlexAlignItems.Start,
 				ColumnGap = 5,
 				RowGap = 7
-			};
+			});
 			var first = new BoxView { WidthRequest = 20, HeightRequest = 10 };
 			var second = new BoxView { WidthRequest = 20, HeightRequest = 10 };
 			var third = new BoxView { WidthRequest = 20, HeightRequest = 10 };
@@ -316,7 +316,7 @@ namespace Microsoft.Maui.DeviceTests
 
 			var label = new Label { Text = "Centered padded label", Padding = 12 };
 			var button = new Button { Text = "Centered button" };
-			var row = new FlexLayout2 { AlignItems = FlexAlignItems.Center, JustifyContent = FlexJustify.SpaceEvenly };
+			var row = CreateFlexLayout(true, () => new FlexLayout { AlignItems = FlexAlignItems.Center, JustifyContent = FlexJustify.SpaceEvenly });
 			row.Add(button);
 			row.Add(label);
 			var next = new Label { Text = "Following content" };
@@ -340,8 +340,8 @@ namespace Microsoft.Maui.DeviceTests
 				handlers.AddHandler(typeof(BoxView), typeof(BoxViewHandler));
 			}));
 
-			var outer = new FlexLayout { AlignItems = FlexAlignItems.Start };
-			var inner = new FlexLayout2 { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			var outer = CreateFlexLayout(false, () => new FlexLayout { AlignItems = FlexAlignItems.Start });
+			var inner = CreateFlexLayout(true, () => new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start });
 			var first = new BoxView { WidthRequest = 20, HeightRequest = 10 };
 			var second = new BoxView { WidthRequest = 20, HeightRequest = 10 };
 			inner.Add(first);
@@ -484,7 +484,7 @@ namespace Microsoft.Maui.DeviceTests
 			var grid = new Grid() { MaximumWidthRequest = 150 };
 			grid.AddRowDefinition(new RowDefinition(GridLength.Auto));
 
-			FlexLayout flexLayout = useFlexLayout2 ? new FlexLayout2() : new FlexLayout();
+			var flexLayout = CreateFlexLayout(useFlexLayout2, () => new FlexLayout());
 			flexLayout.Wrap = Layouts.FlexWrap.Wrap;
 			grid.Add(flexLayout);
 
@@ -500,6 +500,21 @@ namespace Microsoft.Maui.DeviceTests
 				// without crashing, then we're good.
 				await AttachAndRun(grid, (handler) => { });
 			});
+		}
+
+		static FlexLayout CreateFlexLayout(bool useFlexLayout2, Func<FlexLayout> create)
+		{
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+			bool previous = AppContext.TryGetSwitch(switchName, out bool enabled) && enabled;
+			AppContext.SetSwitch(switchName, useFlexLayout2);
+			try
+			{
+				return create();
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
 		}
 
 		/* Commented out of for now due to inconsistent platform behavior

@@ -1,3 +1,4 @@
+using System;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Xaml.UnitTests;
@@ -7,8 +8,15 @@ public partial class Maui20837 : ContentPage
 	public Maui20837() => InitializeComponent();
 
 	[Collection("Issue")]
-	public class Tests
+	public class Tests : IDisposable
 	{
+		const string FlexLayout2Switch = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+		readonly bool _previousFlexLayout2Enabled = RuntimeFeature.IsFlexLayout2Enabled;
+
+		public Tests() => AppContext.SetSwitch(FlexLayout2Switch, true);
+
+		public void Dispose() => AppContext.SetSwitch(FlexLayout2Switch, _previousFlexLayout2Enabled);
+
 		[Theory]
 		[XamlInflatorData]
 		internal void GapsBindAndInheritedFlexPropertiesWork(XamlInflator inflator)

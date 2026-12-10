@@ -8,9 +8,51 @@ using Xunit;
 namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 {
 	[Category("Layout")]
-	public class FlexLayoutTests
+	public class FlexLayoutTests : IDisposable
 	{
+		protected const string FlexLayout2Switch = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+		readonly bool _previousFlexLayout2Enabled = RuntimeFeature.IsFlexLayout2Enabled;
+
+		public FlexLayoutTests() => AppContext.SetSwitch(FlexLayout2Switch, false);
+
+		public void Dispose() => AppContext.SetSwitch(FlexLayout2Switch, _previousFlexLayout2Enabled);
+
 		protected virtual FlexLayout CreateLayout() => new FlexLayout();
+
+		protected static FlexLayout CreateLegacyLayout()
+		{
+			bool previous = RuntimeFeature.IsFlexLayout2Enabled;
+			AppContext.SetSwitch(FlexLayout2Switch, false);
+			try
+			{
+				return new FlexLayout();
+			}
+			finally
+			{
+				AppContext.SetSwitch(FlexLayout2Switch, previous);
+			}
+		}
+
+		[Fact]
+		public void LegacyEngineIgnoresGaps()
+		{
+			var layout = CreateLegacyLayout();
+			layout.AlignItems = FlexAlignItems.Start;
+			var first = new FixedSizeLabel(20, 10);
+			var second = new FixedSizeLabel(20, 10);
+			layout.Add(first);
+			layout.Add(second);
+			new Grid().Add(layout);
+			bool invalidated = false;
+			layout.MeasureInvalidated += (_, _) => invalidated = true;
+
+			layout.RowGap = 7;
+			layout.ColumnGap = 5;
+
+			Assert.False(invalidated);
+			Assert.Equal(new Size(40, 10), layout.CrossPlatformMeasure(100, double.PositiveInfinity));
+			Assert.Equal(20, layout.GetFlexFrame(second).X);
+		}
 
 		class TestImage : Image
 		{
@@ -868,13 +910,34 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 	[Category("Layout")]
 	public class FlexLayout2Tests : FlexLayoutTests
 	{
-		protected override FlexLayout CreateLayout() => new FlexLayout2();
+		public FlexLayout2Tests() => AppContext.SetSwitch(FlexLayout2Switch, true);
+
+		[Fact]
+		public void SwitchSelectsEngineForNewInstancesOnly()
+		{
+			var enabled = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			AppContext.SetSwitch(FlexLayout2Switch, false);
+			var disabled = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			AppContext.SetSwitch(FlexLayout2Switch, true);
+
+			foreach (var layout in new[] { enabled, disabled })
+			{
+				new Grid().Add(layout);
+				layout.Add(new FixedSizeLabel(20, 10));
+				layout.Add(new FixedSizeLabel(20, 10));
+			}
+
+			Assert.Equal(new Size(45, 10), enabled.CrossPlatformMeasure(100, double.PositiveInfinity));
+			Assert.Equal(25, enabled.GetFlexFrame(enabled[1]).X);
+			Assert.Equal(new Size(40, 10), disabled.CrossPlatformMeasure(100, double.PositiveInfinity));
+			Assert.Equal(20, disabled.GetFlexFrame(disabled[1]).X);
+		}
 
 		[Fact]
 		public void CenteredChildContributesFullUnconstrainedHeight_Issue23956()
 		{
 			var root = new Grid();
-			var layout = new FlexLayout2 { AlignItems = FlexAlignItems.Center };
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Center };
 			var child = new FixedSizeLabel(50, 40);
 			root.Add(layout);
 			layout.Add(child);
@@ -888,7 +951,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void AllOverflowingChildrenContributeToShrink_Issue20064()
 		{
 			var root = new Grid();
-			var layout = new FlexLayout2 { AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
 			root.Add(layout);
 
 			for (int i = 0; i < 6; i++)
@@ -910,7 +973,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void GrowingChildrenAreMeasuredAtTheirFinalWidth_Issue22371()
 		{
 			var root = new Grid();
-			var layout = new FlexLayout2 { AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
 			var first = new WidthSensitiveView();
 			var second = new WidthSensitiveView();
 			FlexLayout.SetGrow(first, 1);
@@ -935,7 +998,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void ArrangeRemeasuresWhenWidthTightensToThePreviouslyMeasuredWidth()
 		{
 			var child = new WidthSensitiveView();
-			var layout = new FlexLayout2 { AlignItems = FlexAlignItems.Start, Children = { child } };
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start, Children = { child } };
 
 			Assert.Equal(new Size(100, 20), layout.CrossPlatformMeasure(300, double.PositiveInfinity));
 			layout.CrossPlatformArrange(new Rect(0, 0, 100, 100));
@@ -947,7 +1010,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void UnconstrainedMainAxisDoesNotWrap_Issue6796()
 		{
 			var root = new Grid();
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Wrap = FlexWrap.Wrap,
 				AlignContent = FlexAlignContent.Start,
@@ -966,7 +1029,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void CoreViewUsesDefaultShrink_Issue8240()
 		{
 			var root = new Grid();
-			var layout = new FlexLayout2();
+			var layout = new FlexLayout();
 			var child = Substitute.For<IView>();
 			root.Add(layout);
 			layout.Add(child);
@@ -978,7 +1041,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void CenteredWrappedContentRetainsMeasuredHeight_Issue5697()
 		{
 			var root = new Grid();
-			var layout = new FlexLayout2 { Wrap = FlexWrap.Wrap, AlignContent = FlexAlignContent.Center };
+			var layout = new FlexLayout { Wrap = FlexWrap.Wrap, AlignContent = FlexAlignContent.Center };
 			var child = new FixedSizeLabel(50, 40);
 			root.Add(layout);
 			layout.Add(child);
@@ -994,7 +1057,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[InlineData(FlexDirection.Column)]
 		public void GapsAffectWrapMeasurementAndPlacement(FlexDirection direction)
 		{
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Direction = direction,
 				Wrap = FlexWrap.Wrap,
@@ -1024,7 +1087,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void GapsFollowReversedDirections()
 		{
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Direction = FlexDirection.RowReverse,
 				Wrap = FlexWrap.Reverse,
@@ -1054,7 +1117,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void InheritedRightToLeftLeavesWrappedSlotsLogicalForPlatformArrange()
 		{
 			var parent = new Grid { FlowDirection = FlowDirection.RightToLeft };
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Wrap = FlexWrap.Wrap,
 				AlignItems = FlexAlignItems.Start,
@@ -1080,7 +1143,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[InlineData(true)]
 		public void WrapMeasurementUsesLayoutWidthLimitBeforeAddingGaps(bool explicitWidth)
 		{
-			var layout = new FlexLayout2 { Wrap = FlexWrap.Wrap, RowGap = 7, ColumnGap = 5 };
+			var layout = new FlexLayout { Wrap = FlexWrap.Wrap, RowGap = 7, ColumnGap = 5 };
 			if (explicitWidth)
 				layout.WidthRequest = 45;
 			else
@@ -1094,7 +1157,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void UpdatingOrderAndBasisReflowsExistingChildren()
 		{
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Wrap = FlexWrap.Wrap,
 				AlignContent = FlexAlignContent.Start,
@@ -1131,7 +1194,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		public void StretchedLinesAlignChildrenWithinTheirExpandedBounds(
 			FlexWrap wrap, FlexAlignItems align, double firstY, double secondY)
 		{
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Wrap = wrap,
 				AlignContent = FlexAlignContent.Stretch,
@@ -1152,7 +1215,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void GapUpdatesInvalidateAndExcludeCollapsedChildrenAndOuterEdges()
 		{
-			var layout = new FlexLayout2 { ColumnGap = 5, Padding = new Thickness(2, 3, 4, 5), AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { ColumnGap = 5, Padding = new Thickness(2, 3, 4, 5), AlignItems = FlexAlignItems.Start };
 			new Grid().Add(layout);
 			var first = new FixedSizeLabel(20, 10);
 			var second = new FixedSizeLabel(20, 10);
@@ -1178,7 +1241,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void GapIsReservedBeforeDistributingFreeSpace()
 		{
-			var layout = new FlexLayout2 { ColumnGap = 5, JustifyContent = FlexJustify.SpaceBetween, AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { ColumnGap = 5, JustifyContent = FlexJustify.SpaceBetween, AlignItems = FlexAlignItems.Start };
 			new Grid().Add(layout);
 			layout.Add(new FixedSizeLabel(20, 10));
 			layout.Add(new FixedSizeLabel(20, 10));
@@ -1193,7 +1256,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void GapIsReservedBeforeShrinkingChildren()
 		{
-			var layout = new FlexLayout2 { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
 			new Grid().Add(layout);
 			for (int i = 0; i < 3; i++)
 				layout.Add(new FixedSizeLabel(30, 10));
@@ -1208,7 +1271,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void ShrinkRedistributesSpaceAfterAChildReachesZero()
 		{
-			var layout = new FlexLayout2 { AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
 			new Grid().Add(layout);
 			var small = new FixedSizeLabel(10, 10);
 			var large = new FixedSizeLabel(100, 10);
@@ -1235,7 +1298,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			var first = new FixedSizeLabel(vertical ? 10 : basis, vertical ? basis : 10);
 			var second = new FixedSizeLabel(vertical ? 10 : basis, vertical ? basis : 10);
 			var third = new FixedSizeLabel(vertical ? 10 : basis, vertical ? basis : 10);
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Direction = direction,
 				RowGap = 3,
@@ -1289,7 +1352,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void ShrinkAndGrowReuseAllocatedMeasureWhenArrangedAtDesiredHeight()
 		{
-			var layout = new FlexLayout2();
+			var layout = new FlexLayout();
 			var children = new[] { new CountingWrappingView(), new CountingWrappingView(), new CountingWrappingView(), new CountingWrappingView() };
 			foreach (var child in children)
 			{
@@ -1313,7 +1376,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void AbsoluteNestedLayoutDoesNotCreateAGap()
 		{
-			var layout = new FlexLayout2 { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
+			var layout = new FlexLayout { ColumnGap = 5, AlignItems = FlexAlignItems.Start };
 			new Grid().Add(layout);
 			layout.Add(new FixedSizeLabel(20, 10));
 			layout.Add(new MeasurableFlexLayout2 { Position = FlexPosition.Absolute, WidthRequest = 10, HeightRequest = 10 });
@@ -1327,7 +1390,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void ZeroMainConstraintIsNotTreatedAsUnconstrained()
 		{
-			var layout = new FlexLayout2
+			var layout = new FlexLayout
 			{
 				Wrap = FlexWrap.Wrap,
 				AlignItems = FlexAlignItems.Start,
@@ -1358,7 +1421,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			context.Services.Returns(services);
 			var handler = Substitute.For<IViewHandler>();
 			handler.MauiContext.Returns(context);
-			var layout = new FlexLayout2();
+			var layout = new FlexLayout();
 			new Grid().Add(layout);
 			layout.Handler = handler;
 			var flexLayout = (IFlexLayout)layout;
@@ -1372,7 +1435,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void NestedFlexLayout2MeasuresItsWrappedContent()
 		{
-			var outer = new FlexLayout2 { AlignItems = FlexAlignItems.Start };
+			var outer = new FlexLayout { AlignItems = FlexAlignItems.Start };
 			var inner = new MeasurableFlexLayout2
 			{
 				Wrap = FlexWrap.Wrap,
@@ -1389,7 +1452,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(new Size(45, 27), ((IFlexLayout)outer).CrossPlatformMeasure(45, double.PositiveInfinity));
 		}
 
-		class MeasurableFlexLayout2 : FlexLayout2
+		class MeasurableFlexLayout2 : FlexLayout
 		{
 			protected override Size MeasureOverride(double widthConstraint, double heightConstraint) =>
 				((IFlexLayout)this).CrossPlatformMeasure(widthConstraint, heightConstraint);
@@ -1398,7 +1461,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void LegacyParentCanMeasureANestedFlexLayout2()
 		{
-			var outer = new FlexLayout { AlignItems = FlexAlignItems.Start };
+			var outer = CreateLegacyLayout();
+			outer.AlignItems = FlexAlignItems.Start;
 			var inner = new MeasurableFlexLayout2 { AlignItems = FlexAlignItems.Start, ColumnGap = 5 };
 			new Grid().Add(outer);
 			outer.Add(inner);
@@ -1412,7 +1476,8 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[Fact]
 		public void LegacyLayoutKeepsItsExistingShrinkBehavior()
 		{
-			var layout = new FlexLayout { AlignItems = FlexAlignItems.Start };
+			var layout = CreateLegacyLayout();
+			layout.AlignItems = FlexAlignItems.Start;
 			new Grid().Add(layout);
 			for (int i = 0; i < 6; i++)
 				layout.Add(new FixedSizeLabel(128, 20));
@@ -1429,7 +1494,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 		[InlineData(1e40)]
 		public void InvalidGapsAreRejected(double gap)
 		{
-			var layout = new FlexLayout2 { RowGap = 2, ColumnGap = 3 };
+			var layout = new FlexLayout { RowGap = 2, ColumnGap = 3 };
 			layout.RowGap = gap;
 			layout.ColumnGap = gap;
 			Assert.Equal(2, layout.RowGap);

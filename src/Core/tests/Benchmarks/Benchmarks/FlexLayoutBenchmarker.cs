@@ -99,7 +99,17 @@ namespace Microsoft.Maui.Benchmarks
 		[GlobalSetup]
 		public void Setup()
 		{
-			_layout = UseFlexLayout2 ? new FlexLayout2() : new FlexLayout();
+			const string switchName = "Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled";
+			bool previous = AppContext.TryGetSwitch(switchName, out bool enabled) && enabled;
+			AppContext.SetSwitch(switchName, UseFlexLayout2);
+			try
+			{
+				_layout = new FlexLayout();
+			}
+			finally
+			{
+				AppContext.SetSwitch(switchName, previous);
+			}
 			_layout.Wrap = FlexWrap.Wrap;
 			_layout.AlignContent = FlexAlignContent.Start;
 			_layout.AlignItems = FlexAlignItems.Start;

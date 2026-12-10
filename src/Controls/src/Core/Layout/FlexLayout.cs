@@ -15,7 +15,71 @@ namespace Microsoft.Maui.Controls
 	{
 		Flex.Item _root;
 
-		internal virtual FlexLayoutManager2 IndependentManager => null;
+		readonly FlexLayoutManager2 _independentManager;
+
+		/// <summary>Initializes a new <see cref="FlexLayout"/>.</summary>
+		/// <remarks>
+		/// Set the <c>UseFlexLayout2</c> build property, or the
+		/// <c>Microsoft.Maui.RuntimeFeature.IsFlexLayout2Enabled</c> AppContext switch,
+		/// before creating layouts to opt in to updated measurement and gap support.
+		/// Existing instances retain their selected engine.
+		/// </remarks>
+		public FlexLayout()
+		{
+			if (RuntimeFeature.IsFlexLayout2Enabled)
+				_independentManager = new FlexLayoutManager2(this);
+		}
+
+		internal FlexLayoutManager2 IndependentManager => _independentManager;
+
+		/// <summary>Bindable property for <see cref="RowGap"/>.</summary>
+		public static readonly BindableProperty RowGapProperty = BindableProperty.Create(
+			nameof(RowGap), typeof(double), typeof(FlexLayout), 0d,
+			validateValue: IsValidGap, propertyChanged: OnGapChanged);
+
+		/// <summary>Bindable property for <see cref="ColumnGap"/>.</summary>
+		public static readonly BindableProperty ColumnGapProperty = BindableProperty.Create(
+			nameof(ColumnGap), typeof(double), typeof(FlexLayout), 0d,
+			validateValue: IsValidGap, propertyChanged: OnGapChanged);
+
+		/// <summary>Gets or sets the minimum spacing between adjacent rows, in device-independent units.</summary>
+		/// <remarks>
+		/// The default is 0. Values must be between 0 and <see cref="float.MaxValue"/>.
+		/// This property only affects layouts created with the FlexLayout2 engine enabled.
+		/// </remarks>
+		public double RowGap
+		{
+			get => (double)GetValue(RowGapProperty);
+			set => SetValue(RowGapProperty, value);
+		}
+
+		/// <summary>Gets or sets the minimum spacing between adjacent columns, in device-independent units.</summary>
+		/// <remarks>
+		/// The default is 0. Values must be between 0 and <see cref="float.MaxValue"/>.
+		/// This property only affects layouts created with the FlexLayout2 engine enabled.
+		/// </remarks>
+		public double ColumnGap
+		{
+			get => (double)GetValue(ColumnGapProperty);
+			set => SetValue(ColumnGapProperty, value);
+		}
+
+		static bool IsValidGap(BindableObject bindable, object value)
+		{
+			var gap = (double)value;
+			return gap >= 0 && gap <= float.MaxValue && !double.IsNaN(gap);
+		}
+
+		static void OnGapChanged(BindableObject bindable, object oldValue, object newValue)
+		{
+			var layout = (FlexLayout)bindable;
+			if (layout.IndependentManager is not { } manager)
+				return;
+
+			manager.RowGap = layout.RowGap;
+			manager.ColumnGap = layout.ColumnGap;
+			layout.InvalidateMeasure();
+		}
 
 		/// <summary>Bindable property for attached property <see cref="Direction"/>.</summary>
 		public static readonly BindableProperty DirectionProperty =
@@ -716,6 +780,9 @@ namespace Microsoft.Maui.Controls
 
 		protected override ILayoutManager CreateLayoutManager()
 		{
+			if (IndependentManager is { } manager)
+				return manager;
+
 			return new FlexLayoutManager(this);
 		}
 
