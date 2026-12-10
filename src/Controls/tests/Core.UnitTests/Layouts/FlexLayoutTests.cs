@@ -841,6 +841,21 @@ namespace Microsoft.Maui.Controls.Core.UnitTests.Layouts
 			Assert.Equal(0, flexLayout.GetFlexFrame(view0).X);
 		}
 
+		[Fact]
+		public void ManagedChildrenCanBeRemovedAndClearedWithoutCoreBookkeeping()
+		{
+			var flexLayout = CreateLayout();
+			var child = new Label();
+			flexLayout.Add(child);
+
+			Assert.True(flexLayout.Remove(child));
+			Assert.Empty(flexLayout);
+
+			flexLayout.Add(child);
+			flexLayout.Clear();
+			Assert.Empty(flexLayout);
+		}
+
 		static IView CreateMeasuredCoreView(double width, double height)
 		{
 			var view = Substitute.For<IView>();

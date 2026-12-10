@@ -648,7 +648,7 @@ namespace Microsoft.Maui.Controls
 			if (IndependentManager is { } manager)
 			{
 				if (child is not BindableObject)
-					_viewInfo.Add(child, new FlexInfo { Shrink = 1, Basis = FlexBasis.Auto });
+					(_viewInfo ??= new()).Add(child, new FlexInfo { Shrink = 1, Basis = FlexBasis.Auto });
 				manager.ChildrenChanged();
 				return;
 			}
@@ -756,7 +756,7 @@ namespace Microsoft.Maui.Controls
 		{
 			if (IndependentManager is { } manager)
 			{
-				_viewInfo.Remove(child);
+				_viewInfo?.Remove(child);
 				manager.ChildrenChanged();
 				return;
 			}
@@ -918,7 +918,7 @@ namespace Microsoft.Maui.Controls
 			base.OnClear();
 			if (IndependentManager is { } manager)
 			{
-				_viewInfo.Clear();
+				_viewInfo?.Clear();
 				manager.ChildrenChanged();
 				return;
 			}
