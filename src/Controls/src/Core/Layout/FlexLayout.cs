@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
-using Flex = Microsoft.Maui.Layouts.Flex;
+using LegacyFlex = Microsoft.Maui.Layouts.Flex;
 
 namespace Microsoft.Maui.Controls
 {
@@ -13,7 +13,7 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty(nameof(Children))]
 	public class FlexLayout : Layout, IFlexLayout
 	{
-		Flex.Item _root;
+		LegacyFlex.Item _root;
 
 		readonly FlexLayoutManager2 _independentManager;
 
@@ -34,17 +34,20 @@ namespace Microsoft.Maui.Controls
 
 		/// <summary>Bindable property for <see cref="RowGap"/>.</summary>
 		public static readonly BindableProperty RowGapProperty = BindableProperty.Create(
-			nameof(RowGap), typeof(double), typeof(FlexLayout), 0d,
-			validateValue: IsValidGap, propertyChanged: OnGapChanged);
+			nameof(RowGap), typeof(double), typeof(FlexLayout), 0d, validateValue: IsValidGap);
 
 		/// <summary>Bindable property for <see cref="ColumnGap"/>.</summary>
 		public static readonly BindableProperty ColumnGapProperty = BindableProperty.Create(
-			nameof(ColumnGap), typeof(double), typeof(FlexLayout), 0d,
-			validateValue: IsValidGap, propertyChanged: OnGapChanged);
+			nameof(ColumnGap), typeof(double), typeof(FlexLayout), 0d, validateValue: IsValidGap);
+
+		/// <summary>Bindable property for <see cref="Gap"/>.</summary>
+		public static readonly BindableProperty GapProperty = BindableProperty.Create(
+			nameof(Gap), typeof(double), typeof(FlexLayout), 0d, validateValue: IsValidGap);
 
 		/// <summary>Bindable property for <see cref="JustifyLastLine"/>.</summary>
 		public static readonly BindableProperty JustifyLastLineProperty =
 			BindableProperty<FlexJustify?>.CreateCompatible(nameof(JustifyLastLine), typeof(FlexLayout), null,
+				validateValue: static (bindable, _) => ValidateLayoutOption(bindable),
 				propertyChanged: static (bindable, _, value) =>
 				{
 					var layout = (FlexLayout)bindable;
@@ -58,7 +61,7 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for <see cref="MaxItemsPerLine"/>.</summary>
 		public static readonly BindableProperty MaxItemsPerLineProperty =
 			BindableProperty<int>.CreateCompatible(nameof(MaxItemsPerLine), typeof(FlexLayout), 0,
-				validateValue: static (_, value) => value >= 0,
+				validateValue: static (bindable, value) => ValidateLayoutOption(bindable) && value >= 0,
 				propertyChanged: static (bindable, _, value) =>
 				{
 					var layout = (FlexLayout)bindable;
@@ -72,13 +75,24 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Bindable property for the <c>WrapBefore</c> attached property.</summary>
 		public static readonly BindableProperty WrapBeforeProperty = BindableProperty.CreateAttached(
 			"WrapBefore", typeof(bool), typeof(FlexLayout), false,
+			validateValue: static (bindable, _) => ValidateChildOption(bindable),
+			propertyChanged: static (bindable, _, _) => InvalidateIndependentFlexParent(bindable));
+
+		/// <summary>Bindable property for the <c>Flex</c> sizing shorthand attached property.</summary>
+		public static readonly BindableProperty FlexProperty = BindableProperty.CreateAttached(
+			"Flex", typeof(Flex), typeof(FlexLayout), default(Flex),
+			validateValue: static (bindable, _) => ValidateChildOption(bindable),
 			propertyChanged: static (bindable, _, _) => InvalidateIndependentFlexParent(bindable));
 
 		/// <summary>Gets or sets the justification of the final flex line when wrapping produces more than one line.</summary>
 		/// <remarks><see langword="null"/> uses <see cref="JustifyContent"/>. Requires the FlexLayout2 engine.</remarks>
 		public FlexJustify? JustifyLastLine
 		{
-			get => GetValue((BindableProperty<FlexJustify?>)JustifyLastLineProperty);
+			get
+			{
+				EnsureFlexLayout2();
+				return GetValue((BindableProperty<FlexJustify?>)JustifyLastLineProperty);
+			}
 			set => SetValue((BindableProperty<FlexJustify?>)JustifyLastLineProperty, value);
 		}
 
@@ -86,14 +100,22 @@ namespace Microsoft.Maui.Controls
 		/// <remarks>Zero means unlimited. Requires the FlexLayout2 engine.</remarks>
 		public int MaxItemsPerLine
 		{
-			get => GetValue((BindableProperty<int>)MaxItemsPerLineProperty);
+			get
+			{
+				EnsureFlexLayout2();
+				return GetValue((BindableProperty<int>)MaxItemsPerLineProperty);
+			}
 			set => SetValue((BindableProperty<int>)MaxItemsPerLineProperty, value);
 		}
 
 		/// <summary>Gets whether the element starts a new flex line when wrapping.</summary>
 		/// <param name="bindable">The child element.</param>
 		/// <returns><see langword="true"/> if the child starts a new line; otherwise, <see langword="false"/>.</returns>
-		public static bool GetWrapBefore(BindableObject bindable) => (bool)bindable.GetValue(WrapBeforeProperty);
+		public static bool GetWrapBefore(BindableObject bindable)
+		{
+			ValidateChildOption(bindable);
+			return (bool)bindable.GetValue(WrapBeforeProperty);
+		}
 
 		/// <summary>Sets whether the element starts a new flex line when wrapping with the FlexLayout2 engine.</summary>
 		/// <param name="bindable">The child element.</param>
@@ -101,43 +123,115 @@ namespace Microsoft.Maui.Controls
 		public static void SetWrapBefore(BindableObject bindable, bool value) =>
 			bindable.SetValue(WrapBeforeProperty, BooleanBoxes.Box(value));
 
+		/// <summary>Gets the FlexLayout2 sizing shorthand set on a child.</summary>
+		public static Flex GetFlex(BindableObject bindable)
+		{
+			ValidateChildOption(bindable);
+			return (Flex)bindable.GetValue(FlexProperty);
+		}
+
+		/// <summary>Sets the FlexLayout2 sizing shorthand on a child. Explicit Grow, Shrink, and Basis values take precedence.</summary>
+		public static void SetFlex(BindableObject bindable, Flex flex) => bindable.SetValue(FlexProperty, flex);
+
+		/// <summary>Gets or sets the minimum spacing between rows and columns when the individual axis gap is not set.</summary>
+		/// <remarks>The default is 0. Values must be between 0 and <see cref="float.MaxValue"/>. Requires the FlexLayout2 engine.</remarks>
+		public double Gap
+		{
+			get
+			{
+				EnsureFlexLayout2();
+				return (double)GetValue(GapProperty);
+			}
+			set => SetValue(GapProperty, value);
+		}
+
 		/// <summary>Gets or sets the minimum spacing between adjacent rows, in device-independent units.</summary>
 		/// <remarks>
-		/// The default is 0. Values must be between 0 and <see cref="float.MaxValue"/>.
-		/// This property only affects layouts created with the FlexLayout2 engine enabled.
+		/// When unset, the layout uses <see cref="Gap"/>. An explicit zero takes precedence.
+		/// Values must be between 0 and <see cref="float.MaxValue"/>. Requires the FlexLayout2 engine.
 		/// </remarks>
 		public double RowGap
 		{
-			get => (double)GetValue(RowGapProperty);
+			get
+			{
+				EnsureFlexLayout2();
+				return (double)GetValue(RowGapProperty);
+			}
 			set => SetValue(RowGapProperty, value);
 		}
 
 		/// <summary>Gets or sets the minimum spacing between adjacent columns, in device-independent units.</summary>
 		/// <remarks>
-		/// The default is 0. Values must be between 0 and <see cref="float.MaxValue"/>.
-		/// This property only affects layouts created with the FlexLayout2 engine enabled.
+		/// When unset, the layout uses <see cref="Gap"/>. An explicit zero takes precedence.
+		/// Values must be between 0 and <see cref="float.MaxValue"/>. Requires the FlexLayout2 engine.
 		/// </remarks>
 		public double ColumnGap
 		{
-			get => (double)GetValue(ColumnGapProperty);
+			get
+			{
+				EnsureFlexLayout2();
+				return (double)GetValue(ColumnGapProperty);
+			}
 			set => SetValue(ColumnGapProperty, value);
 		}
 
 		static bool IsValidGap(BindableObject bindable, object value)
 		{
+			ValidateLayoutOption(bindable);
 			var gap = (double)value;
 			return gap >= 0 && gap <= float.MaxValue && !double.IsNaN(gap);
 		}
 
-		static void OnGapChanged(BindableObject bindable, object oldValue, object newValue)
+		static bool ValidateLayoutOption(BindableObject bindable)
 		{
-			var layout = (FlexLayout)bindable;
-			if (layout.IndependentManager is not { } manager)
-				return;
+			((FlexLayout)bindable).EnsureFlexLayout2();
+			return true;
+		}
 
-			manager.RowGap = layout.RowGap;
-			manager.ColumnGap = layout.ColumnGap;
-			layout.InvalidateMeasure();
+		static bool ValidateChildOption(BindableObject bindable)
+		{
+			if (bindable is Element { RealParent: FlexLayout parent })
+				parent.EnsureFlexLayout2();
+			else if (!RuntimeFeature.IsFlexLayout2Enabled)
+				ThrowFlexLayout2Required();
+			return true;
+		}
+
+		void EnsureFlexLayout2()
+		{
+			if (IndependentManager is null)
+				ThrowFlexLayout2Required();
+		}
+
+		static void ThrowFlexLayout2Required() => throw new InvalidOperationException(
+			"FlexLayout2 properties require enabling <UseFlexLayout2>true</UseFlexLayout2> in your .csproj file.");
+
+		private protected override void ValidateChild(IView child)
+		{
+			if (IndependentManager is null && child is BindableObject bindable &&
+				(bindable.IsSet(WrapBeforeProperty) || bindable.IsSet(FlexProperty) ||
+					bindable.GetIsBound(WrapBeforeProperty) || bindable.GetIsBound(FlexProperty)))
+				ThrowFlexLayout2Required();
+		}
+
+		private protected override void OnBindablePropertySetCompleted(BindableProperty property, bool didChange)
+		{
+			// Setting or clearing an axis gap of zero can change the effective gap without raising PropertyChanged.
+			if ((property == GapProperty || property == RowGapProperty || property == ColumnGapProperty) &&
+				IndependentManager is { } manager)
+			{
+				var gap = (double)GetValue(GapProperty);
+				var rowGap = TryGetNonDefaultValue(RowGapProperty, out double row) ? row : gap;
+				var columnGap = TryGetNonDefaultValue(ColumnGapProperty, out double column) ? column : gap;
+				if (manager.RowGap != rowGap || manager.ColumnGap != columnGap)
+				{
+					manager.RowGap = rowGap;
+					manager.ColumnGap = columnGap;
+					InvalidateMeasure();
+				}
+			}
+
+			base.OnBindablePropertySetCompleted(property, didChange);
 		}
 
 		/// <summary>Bindable property for attached property <see cref="Direction"/>.</summary>
@@ -302,11 +396,11 @@ namespace Microsoft.Maui.Controls
 			=> bindable.SetValue((BindableProperty<FlexBasis>)BasisProperty, value);
 
 		static readonly BindableProperty FlexItemProperty =
-			BindableProperty<Flex.Item>.CreateCompatible("FlexItem", typeof(FlexLayout), null);
+			BindableProperty<LegacyFlex.Item>.CreateCompatible("FlexItem", typeof(FlexLayout), null);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		static Flex.Item GetFlexItem(BindableObject bindable)
-			=> bindable.GetValue((BindableProperty<Flex.Item>)FlexItemProperty);
+		static LegacyFlex.Item GetFlexItem(BindableObject bindable)
+			=> bindable.GetValue((BindableProperty<LegacyFlex.Item>)FlexItemProperty);
 
 		// The Flex.Item values for these attached properties are refreshed lazily from the
 		// BindableObject on the next layout pass. Marking the item in both the changing and the
@@ -363,15 +457,21 @@ namespace Microsoft.Maui.Controls
 
 		static void InvalidateIndependentFlexParent(BindableObject bindable)
 		{
-			if (bindable is VisualElement { Parent: FlexLayout { IndependentManager: not null } parent })
+			if (bindable is Element { RealParent: FlexLayout { IndependentManager: not null } parent })
 				parent.InvalidateMeasure();
+		}
+
+		internal void OnChildPropertySetWithoutValueChange(BindableObject child, BindableProperty property)
+		{
+			if ((property == GrowProperty || property == ShrinkProperty || property == BasisProperty) && child.IsSet(FlexProperty))
+				InvalidateMeasure();
 		}
 
 		static void OnDirectionPropertyChanged(BindableObject bindable, FlexDirection oldValue, FlexDirection newValue)
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root != null)
-				flexLayout._root.Direction = (Flex.Direction)newValue;
+				flexLayout._root.Direction = (LegacyFlex.Direction)newValue;
 			else if (flexLayout.IndependentManager == null)
 				return;
 			flexLayout.InvalidateMeasure();
@@ -381,7 +481,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root != null)
-				flexLayout._root.JustifyContent = (Flex.Justify)newValue;
+				flexLayout._root.JustifyContent = (LegacyFlex.Justify)newValue;
 			else if (flexLayout.IndependentManager == null)
 				return;
 			flexLayout.InvalidateMeasure();
@@ -391,7 +491,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root != null)
-				flexLayout._root.AlignContent = (Flex.AlignContent)newValue;
+				flexLayout._root.AlignContent = (LegacyFlex.AlignContent)newValue;
 			else if (flexLayout.IndependentManager == null)
 				return;
 			flexLayout.InvalidateMeasure();
@@ -401,21 +501,27 @@ namespace Microsoft.Maui.Controls
 		{
 			var flexLayout = (FlexLayout)bindable;
 			if (flexLayout._root != null)
-				flexLayout._root.AlignItems = (Flex.AlignItems)newValue;
+				flexLayout._root.AlignItems = ToLegacyAlignItems(newValue);
 			else if (flexLayout.IndependentManager == null)
 				return;
 			flexLayout.InvalidateMeasure();
 		}
 
+		static LegacyFlex.AlignItems ToLegacyAlignItems(FlexAlignItems value) =>
+			(LegacyFlex.AlignItems)(value == FlexAlignItems.Baseline ? FlexAlignItems.Start : value);
+
+		static LegacyFlex.AlignSelf ToLegacyAlignSelf(FlexAlignSelf value) =>
+			(LegacyFlex.AlignSelf)(value == FlexAlignSelf.Baseline ? FlexAlignSelf.Start : value);
+
 		static void OnPositionPropertyChanged(BindableObject bindable, FlexPosition oldValue, FlexPosition newValue)
 		{
 			var flexLayout = (FlexLayout)bindable;
 			if (flexLayout._root != null)
-				flexLayout._root.Position = (Flex.Position)newValue;
+				flexLayout._root.Position = (LegacyFlex.Position)newValue;
 			else if (flexLayout.IndependentManager == null)
 				return;
-			else if (GetFlexItem(bindable) is Flex.Item parentItem)
-				parentItem.Position = (Flex.Position)newValue;
+			else if (GetFlexItem(bindable) is LegacyFlex.Item parentItem)
+				parentItem.Position = (LegacyFlex.Position)newValue;
 			flexLayout.InvalidateMeasure();
 		}
 
@@ -423,7 +529,7 @@ namespace Microsoft.Maui.Controls
 		{
 			var flexLayout = bindable as FlexLayout;
 			if (flexLayout._root != null)
-				flexLayout._root.Wrap = (Flex.Wrap)newValue;
+				flexLayout._root.Wrap = (LegacyFlex.Wrap)newValue;
 			else if (flexLayout.IndependentManager == null)
 				return;
 			flexLayout.InvalidateMeasure();
@@ -441,12 +547,13 @@ namespace Microsoft.Maui.Controls
 		class FlexInfo
 		{
 			public int Order { get; set; }
-			public float Grow { get; set; }
-			public float Shrink { get; set; }
+			public float? Grow { get; set; }
+			public float? Shrink { get; set; }
 			public FlexAlignSelf AlignSelf { get; set; }
-			public FlexBasis Basis { get; set; }
+			public FlexBasis? Basis { get; set; }
+			public Flex Flex { get; set; }
 			public bool WrapBefore { get; set; }
-			public Flex.Item FlexItem { get; set; }
+			public LegacyFlex.Item FlexItem { get; set; }
 		}
 
 		public int GetOrder(IView view)
@@ -476,11 +583,12 @@ namespace Microsoft.Maui.Controls
 
 		public float GetGrow(IView view)
 		{
-			return view switch
-			{
-				BindableObject bo => bo.GetValue((BindableProperty<float>)GrowProperty),
-				_ => GetViewInfo(view).Grow,
-			};
+			if (view is BindableObject bindable)
+				return IndependentManager is not null && bindable.IsSet(FlexProperty) && !bindable.IsSet(GrowProperty)
+					? ((Flex)bindable.GetValue(FlexProperty)).Grow : GetGrow(bindable);
+
+			var info = GetViewInfo(view);
+			return info.Grow ?? info.Flex.Grow;
 		}
 
 		public void SetGrow(IView view, float grow)
@@ -491,8 +599,9 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<float>)GrowProperty, grow);
 					break;
 				default:
-					var growChanged = GetViewInfo(view).Grow != grow;
-					GetViewInfo(view).Grow = grow;
+					var info = GetViewInfo(view);
+					var growChanged = (info.Grow ?? info.Flex.Grow) != grow;
+					info.Grow = grow;
 					if (growChanged && IndependentManager != null)
 						InvalidateMeasure();
 					break;
@@ -501,11 +610,12 @@ namespace Microsoft.Maui.Controls
 
 		public float GetShrink(IView view)
 		{
-			return view switch
-			{
-				BindableObject bo => bo.GetValue((BindableProperty<float>)ShrinkProperty),
-				_ => GetViewInfo(view).Shrink,
-			};
+			if (view is BindableObject bindable)
+				return IndependentManager is not null && bindable.IsSet(FlexProperty) && !bindable.IsSet(ShrinkProperty)
+					? ((Flex)bindable.GetValue(FlexProperty)).Shrink : GetShrink(bindable);
+
+			var info = GetViewInfo(view);
+			return info.Shrink ?? (IndependentManager is null ? 0f : info.Flex.Shrink);
 		}
 
 		public void SetShrink(IView view, float shrink)
@@ -516,8 +626,9 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<float>)ShrinkProperty, shrink);
 					break;
 				default:
-					var shrinkChanged = GetViewInfo(view).Shrink != shrink;
-					GetViewInfo(view).Shrink = shrink;
+					var info = GetViewInfo(view);
+					var shrinkChanged = (info.Shrink ?? info.Flex.Shrink) != shrink;
+					info.Shrink = shrink;
 					if (shrinkChanged && IndependentManager != null)
 						InvalidateMeasure();
 					break;
@@ -551,11 +662,12 @@ namespace Microsoft.Maui.Controls
 
 		public FlexBasis GetBasis(IView view)
 		{
-			return view switch
-			{
-				BindableObject bo => bo.GetValue((BindableProperty<FlexBasis>)BasisProperty),
-				_ => GetViewInfo(view).Basis,
-			};
+			if (view is BindableObject bindable)
+				return IndependentManager is not null && bindable.IsSet(FlexProperty) && !bindable.IsSet(BasisProperty)
+					? ((Flex)bindable.GetValue(FlexProperty)).Basis : GetBasis(bindable);
+
+			var info = GetViewInfo(view);
+			return info.Basis ?? info.Flex.Basis;
 		}
 
 		public void SetBasis(IView view, FlexBasis basis)
@@ -566,8 +678,9 @@ namespace Microsoft.Maui.Controls
 					bo.SetValue((BindableProperty<FlexBasis>)BasisProperty, basis);
 					break;
 				default:
-					var basisChanged = GetViewInfo(view).Basis != basis;
-					GetViewInfo(view).Basis = basis;
+					var info = GetViewInfo(view);
+					var basisChanged = (info.Basis ?? info.Flex.Basis) != basis;
+					info.Basis = basis;
 					if (basisChanged && IndependentManager != null)
 						InvalidateMeasure();
 					break;
@@ -577,14 +690,18 @@ namespace Microsoft.Maui.Controls
 		/// <summary>Gets whether a child starts a new flex line when wrapping.</summary>
 		/// <param name="view">A child of this layout.</param>
 		/// <returns><see langword="true"/> if the child starts a new line; otherwise, <see langword="false"/>.</returns>
-		public bool GetWrapBefore(IView view) =>
-			view is BindableObject bindable ? GetWrapBefore(bindable) : GetViewInfo(view).WrapBefore;
+		public bool GetWrapBefore(IView view)
+		{
+			EnsureFlexLayout2();
+			return view is BindableObject bindable ? (bool)bindable.GetValue(WrapBeforeProperty) : GetViewInfo(view).WrapBefore;
+		}
 
 		/// <summary>Sets whether a child starts a new flex line when wrapping with the FlexLayout2 engine.</summary>
 		/// <param name="view">A child of this layout.</param>
 		/// <param name="wrapBefore">Whether the child starts a new line.</param>
 		public void SetWrapBefore(IView view, bool wrapBefore)
 		{
+			EnsureFlexLayout2();
 			if (view is BindableObject bindable)
 			{
 				SetWrapBefore(bindable, wrapBefore);
@@ -595,26 +712,50 @@ namespace Microsoft.Maui.Controls
 			if (info.WrapBefore != wrapBefore)
 			{
 				info.WrapBefore = wrapBefore;
-				if (IndependentManager is not null)
-					InvalidateMeasure();
+				InvalidateMeasure();
 			}
 		}
 
-		internal Flex.Item GetFlexItem(IView view)
+		/// <summary>Gets the FlexLayout2 sizing shorthand set on a child of this layout.</summary>
+		public Flex GetFlex(IView view)
+		{
+			EnsureFlexLayout2();
+			return view is BindableObject bindable ? (Flex)bindable.GetValue(FlexProperty) : GetViewInfo(view).Flex;
+		}
+
+		/// <summary>Sets the FlexLayout2 sizing shorthand on a child of this layout.</summary>
+		public void SetFlex(IView view, Flex flex)
+		{
+			EnsureFlexLayout2();
+			if (view is BindableObject bindable)
+			{
+				SetFlex(bindable, flex);
+				return;
+			}
+
+			var info = GetViewInfo(view);
+			if (info.Flex != flex)
+			{
+				info.Flex = flex;
+				InvalidateMeasure();
+			}
+		}
+
+		internal LegacyFlex.Item GetFlexItem(IView view)
 		{
 			return view switch
 			{
-				BindableObject bo => bo.GetValue((BindableProperty<Flex.Item>)FlexItemProperty),
+				BindableObject bo => bo.GetValue((BindableProperty<LegacyFlex.Item>)FlexItemProperty),
 				_ => GetViewInfo(view).FlexItem,
 			};
 		}
 
-		void SetFlexItem(IView view, Flex.Item flexItem)
+		void SetFlexItem(IView view, LegacyFlex.Item flexItem)
 		{
 			switch (view)
 			{
 				case BindableObject bo:
-					bo.SetValue((BindableProperty<Flex.Item>)FlexItemProperty, flexItem);
+					bo.SetValue((BindableProperty<LegacyFlex.Item>)FlexItemProperty, flexItem);
 					break;
 				default:
 					GetViewInfo(view).FlexItem = flexItem;
@@ -658,23 +799,23 @@ namespace Microsoft.Maui.Controls
 			};
 		}
 
-		void InitItemProperties(IView view, Flex.Item item)
+		void InitItemProperties(IView view, LegacyFlex.Item item)
 		{
 			InitFlexProperties(view, item);
 			UpdateItemProperties(view, item);
 		}
 
-		void InitFlexProperties(IView view, Flex.Item item)
+		void InitFlexProperties(IView view, LegacyFlex.Item item)
 		{
 			item.Order = GetOrder(view);
 			item.Grow = GetGrow(view);
 			item.Shrink = GetShrink(view);
 			item.Basis = GetBasis(view).ToFlexBasis();
-			item.AlignSelf = (Flex.AlignSelf)GetAlignSelf(view);
+			item.AlignSelf = ToLegacyAlignSelf(GetAlignSelf(view));
 			item.NeedsFlexPropertiesUpdate = false;
 		}
 
-		void UpdateItemProperties(IView view, Flex.Item item)
+		void UpdateItemProperties(IView view, LegacyFlex.Item item)
 		{
 			var (mleft, mtop, mright, mbottom) = GetMargin(view);
 			item.MarginLeft = (float)mleft;
@@ -734,7 +875,7 @@ namespace Microsoft.Maui.Controls
 			if (IndependentManager is { } manager)
 			{
 				if (child is not BindableObject)
-					(_viewInfo ??= new()).Add(child, new FlexInfo { Shrink = 1, Basis = FlexBasis.Auto });
+					(_viewInfo ??= new()).Add(child, new FlexInfo());
 				manager.ChildrenChanged();
 				return;
 			}
@@ -750,14 +891,14 @@ namespace Microsoft.Maui.Controls
 			}
 
 			var childLayout = child as FlexLayout;
-			var item = childLayout?._root ?? new Flex.Item();
+			var item = childLayout?._root ?? new LegacyFlex.Item();
 			InitItemProperties(child, item);
 			bool independentChild = childLayout?.IndependentManager != null;
 			if (independentChild)
-				item.Position = (Flex.Position)childLayout.Position;
+				item.Position = (LegacyFlex.Position)childLayout.Position;
 			if (childLayout == null || independentChild)
 			{
-				item.SelfSizing = (Flex.Item it, ref float w, ref float h, bool inMeasureMode) =>
+				item.SelfSizing = (LegacyFlex.Item it, ref float w, ref float h, bool inMeasureMode) =>
 				{
 					Size request;
 
@@ -896,7 +1037,7 @@ namespace Microsoft.Maui.Controls
 
 		// A nested FlexLayout's items are laid out as part of the root, so its own Layout()
 		// returns early. Refresh only the attached flex properties that changed for its items.
-		static void EnsureNestedFlexPropertiesUpdated(IView child, Flex.Item flexItem)
+		static void EnsureNestedFlexPropertiesUpdated(IView child, LegacyFlex.Item flexItem)
 		{
 			if (child is not FlexLayout nested || nested._root != flexItem)
 				return;
@@ -951,7 +1092,7 @@ namespace Microsoft.Maui.Controls
 
 		void PopulateLayout()
 		{
-			InitLayoutProperties(_root = new Flex.Item());
+			InitLayoutProperties(_root = new LegacyFlex.Item());
 			for (var i = 0; i < Children.Count; i++)
 			{
 				AddFlexItem(i, Children[i]);
@@ -965,13 +1106,13 @@ namespace Microsoft.Maui.Controls
 			_root = null;
 		}
 
-		void InitLayoutProperties(Flex.Item item)
+		void InitLayoutProperties(LegacyFlex.Item item)
 		{
-			item.AlignContent = (Flex.AlignContent)GetValue((BindableProperty<FlexAlignContent>)AlignContentProperty);
-			item.AlignItems = (Flex.AlignItems)GetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty);
-			item.Direction = (Flex.Direction)GetValue((BindableProperty<FlexDirection>)DirectionProperty);
-			item.JustifyContent = (Flex.Justify)GetValue((BindableProperty<FlexJustify>)JustifyContentProperty);
-			item.Wrap = (Flex.Wrap)GetValue((BindableProperty<FlexWrap>)WrapProperty);
+			item.AlignContent = (LegacyFlex.AlignContent)GetValue((BindableProperty<FlexAlignContent>)AlignContentProperty);
+			item.AlignItems = ToLegacyAlignItems(GetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty));
+			item.Direction = (LegacyFlex.Direction)GetValue((BindableProperty<FlexDirection>)DirectionProperty);
+			item.JustifyContent = (LegacyFlex.Justify)GetValue((BindableProperty<FlexJustify>)JustifyContentProperty);
+			item.Wrap = (LegacyFlex.Wrap)GetValue((BindableProperty<FlexWrap>)WrapProperty);
 		}
 
 		protected override void OnAdd(int index, IView view)

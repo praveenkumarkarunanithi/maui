@@ -8,10 +8,11 @@ using PlatformView = Microsoft.UI.Xaml.Controls.TextBlock;
 #elif !PLATFORM || !IOS
 using PlatformView = System.Object;
 #endif
+using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Handlers
 {
-	public partial class LabelHandler : ILabelHandler
+	public partial class LabelHandler : ILabelHandler, IFlexBaselineProvider
 	{
 		public static IPropertyMapper<ILabel, ILabelHandler> Mapper = new PropertyMapper<ILabel, ILabelHandler>(ViewHandler.ViewMapper)
 		{
@@ -69,5 +70,15 @@ namespace Microsoft.Maui.Handlers
 		ILabel ILabelHandler.VirtualView => VirtualView;
 
 		PlatformView ILabelHandler.PlatformView => PlatformView;
+
+		bool IFlexBaselineProvider.TryGetFirstBaseline(double width, double height, out double baseline)
+		{
+#if MONOANDROID || IOS || MACCATALYST || WINDOWS
+			return TryGetFirstBaseline(width, height, out baseline);
+#else
+			baseline = 0;
+			return false;
+#endif
+		}
 	}
 }

@@ -267,7 +267,7 @@ namespace Microsoft.Maui.DeviceTests
 				Wrap = FlexWrap.Wrap,
 				AlignContent = FlexAlignContent.Start,
 				AlignItems = FlexAlignItems.Start,
-				ColumnGap = 5,
+				Gap = 5,
 				RowGap = 7
 			});
 			var first = new BoxView { WidthRequest = 20, HeightRequest = 10 };
@@ -284,12 +284,123 @@ namespace Microsoft.Maui.DeviceTests
 				var secondX = second.GetLocationOnScreen().Value.X;
 				Assert.True(flowDirection == FlowDirection.RightToLeft ? secondX < firstX : secondX > firstX);
 
-				layout.ColumnGap = 10;
+				layout.ColumnGap = 0;
+				await AssertionExtensions.AssertEventually(() => HasGaps(first, second, third, 0, 7));
+				layout.ClearValue(FlexLayout.ColumnGapProperty);
+				await AssertionExtensions.AssertEventually(() => HasGaps(first, second, third, 5, 7));
+
+				layout.Gap = 10;
 				layout.RowGap = 9;
 				layout.WidthRequest = 50;
 				layout.HeightRequest = 29;
 				await AssertionExtensions.AssertEventually(() => HasGaps(first, second, third, 10, 9));
 			});
+		}
+
+		[Theory, Category(TestCategory.FlexLayout)]
+		[InlineData(FlexDirection.Row, FlowDirection.LeftToRight)]
+		[InlineData(FlexDirection.RowReverse, FlowDirection.RightToLeft)]
+		public async Task FlexLayout2AlignsNativeLabelBaselines(FlexDirection direction, FlowDirection flowDirection)
+		{
+			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
+			{
+				handlers.AddHandler(typeof(Layout), typeof(LayoutHandler));
+				handlers.AddHandler(typeof(Label), typeof(LabelHandler));
+			}));
+
+			var layout = CreateFlexLayout(true, () => new FlexLayout
+			{
+				WidthRequest = 210,
+				HorizontalOptions = LayoutOptions.Start,
+				VerticalOptions = LayoutOptions.Start,
+				Direction = direction,
+				Wrap = FlexWrap.Wrap,
+				AlignContent = FlexAlignContent.Start,
+				AlignItems = FlexAlignItems.Start,
+				FlowDirection = flowDirection
+			});
+			var small = new Label
+			{
+				Text = "Small label wraps\nonto a second line",
+				FontSize = 12,
+				WidthRequest = 100,
+				Padding = new Thickness(0, 4, 0, 3),
+				Margin = new Thickness(0, 2, 0, 1)
+			};
+			var large = new Label
+			{
+				Text = "Large",
+				FontSize = 30,
+				WidthRequest = 80
+			};
+			var nextLine = new Label { Text = "Next line", FontSize = 18, WidthRequest = 100 };
+			layout.Add(small);
+			layout.Add(large);
+			layout.Add(nextLine);
+
+			await CreateHandlerAndAddToWindow(layout, async () =>
+			{
+				await AssertionExtensions.AssertEventually(() =>
+					small.Height > 0 && large.Height > 0 && nextLine.Y > small.Y);
+
+				layout.AlignItems = FlexAlignItems.Baseline;
+				await AssertNativeBaselinesAlignEventually(small, large);
+				Assert.True(nextLine.Y > small.Y);
+
+				small.FontSize = 22;
+				await AssertNativeBaselinesAlignEventually(small, large);
+			});
+		}
+
+		static async Task AssertNativeBaselinesAlignEventually(Label first, Label second)
+		{
+			string details = string.Empty;
+			for (int attempt = 0; attempt < 50; attempt++)
+			{
+				details = $"{DescribeNativeBaseline(first)}; {DescribeNativeBaseline(second)}";
+				if (NativeBaselinesAlign(first, second))
+					return;
+				await Task.Delay(100);
+			}
+
+			Assert.Fail($"Native first baselines did not align: {details}");
+		}
+
+		static string DescribeNativeBaseline(Label label)
+		{
+			var location = label.GetLocationOnScreen();
+			if (label.Handler is IFlexBaselineProvider provider &&
+				provider.TryGetFirstBaseline(label.Width, label.Height, out var baseline))
+			{
+#if ANDROID
+				if (label.Handler is LabelHandler androidHandler)
+				{
+					var platformView = androidHandler.PlatformView;
+					return $"{label.Text}: frame={label.Frame}, screenY={location?.Y}, baselineOffset={baseline}, " +
+						$"nativeBaselinePx={platformView.Baseline}, gravity={platformView.Gravity}, " +
+						$"measuredHeight={platformView.MeasuredHeight}, actualHeight={platformView.Height}, " +
+						$"extendedPaddingTop={platformView.ExtendedPaddingTop}, lineBaseline={platformView.Layout?.GetLineBaseline(0)}";
+				}
+#endif
+				return $"{label.Text}: frame={label.Frame}, screenY={location?.Y}, baselineOffset={baseline}";
+			}
+
+			return $"{label.Text}: frame={label.Frame}, screenY={location?.Y}, nativeBaseline=unavailable";
+		}
+
+		static bool NativeBaselinesAlign(Label first, Label second)
+		{
+			if (first.GetLocationOnScreen() is not { } firstLocation ||
+				second.GetLocationOnScreen() is not { } secondLocation ||
+				first.Handler is not IFlexBaselineProvider firstProvider ||
+				second.Handler is not IFlexBaselineProvider secondProvider ||
+				!firstProvider.TryGetFirstBaseline(first.Width, first.Height, out var firstBaseline) ||
+				!secondProvider.TryGetFirstBaseline(second.Width, second.Height, out var secondBaseline))
+			{
+				return false;
+			}
+
+			return Math.Abs(firstLocation.Y + firstBaseline - secondLocation.Y - secondBaseline) < 1.5;
 		}
 
 		static bool HasGaps(BoxView first, BoxView second, BoxView third, double columnGap, double rowGap)
@@ -326,9 +437,12 @@ namespace Microsoft.Maui.DeviceTests
 				AlignContent = FlexAlignContent.Start,
 				AlignItems = FlexAlignItems.Start,
 				JustifyContent = FlexJustify.SpaceBetween,
-				ColumnGap = 5,
-				RowGap = 7
 			});
+			if (useFlexLayout2)
+			{
+				layout.ColumnGap = 5;
+				layout.RowGap = 7;
+			}
 			var children = new BoxView[6];
 			for (int i = 0; i < children.Length; i++)
 			{
@@ -339,19 +453,21 @@ namespace Microsoft.Maui.DeviceTests
 			await CreateHandlerAndAddToWindow(layout, async () =>
 			{
 				await AssertionExtensions.AssertEventually(() => At(2, 50, 0) && At(5, 125, 0));
-				FlexLayout.SetWrapBefore(children[2], true);
-				if (useFlexLayout2)
-					await AssertionExtensions.AssertEventually(() => At(2, 0, 17) && At(5, 125, 17));
-
-				layout.MaxItemsPerLine = 2;
-				if (useFlexLayout2)
-					await AssertionExtensions.AssertEventually(() => At(4, 0, 34) && At(5, 125, 34));
-
-				layout.JustifyLastLine = FlexJustify.Start;
-				if (useFlexLayout2)
-					await AssertionExtensions.AssertEventually(() => At(3, 125, 17) && At(4, 0, 34) && At(5, 25, 34));
-				else
+				if (!useFlexLayout2)
+				{
+					Assert.Throws<InvalidOperationException>(() => FlexLayout.SetWrapBefore(children[2], true));
+					Assert.Throws<InvalidOperationException>(() => layout.MaxItemsPerLine = 2);
+					Assert.Throws<InvalidOperationException>(() => layout.JustifyLastLine = FlexJustify.Start);
 					await AssertionExtensions.AssertEventually(() => At(2, 50, 0) && At(5, 125, 0));
+					return;
+				}
+
+				FlexLayout.SetWrapBefore(children[2], true);
+				await AssertionExtensions.AssertEventually(() => At(2, 0, 17) && At(5, 125, 17));
+				layout.MaxItemsPerLine = 2;
+				await AssertionExtensions.AssertEventually(() => At(4, 0, 34) && At(5, 125, 34));
+				layout.JustifyLastLine = FlexJustify.Start;
+				await AssertionExtensions.AssertEventually(() => At(3, 125, 17) && At(4, 0, 34) && At(5, 25, 34));
 			});
 
 			bool At(int index, double x, double y)

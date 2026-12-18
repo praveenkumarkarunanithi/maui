@@ -499,3 +499,27 @@ Microsoft.Maui.Controls.FlexLayout.RowGap.set -> void
 ~static readonly Microsoft.Maui.Controls.FlexLayout.JustifyLastLineProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.FlexLayout.MaxItemsPerLineProperty -> Microsoft.Maui.Controls.BindableProperty
 ~static readonly Microsoft.Maui.Controls.FlexLayout.WrapBeforeProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.Flex
+Microsoft.Maui.Controls.Flex.Basis.get -> Microsoft.Maui.Layouts.FlexBasis
+Microsoft.Maui.Controls.Flex.Equals(Microsoft.Maui.Controls.Flex other) -> bool
+Microsoft.Maui.Controls.Flex.Flex() -> void
+Microsoft.Maui.Controls.Flex.Flex(float grow, float shrink, Microsoft.Maui.Layouts.FlexBasis basis) -> void
+Microsoft.Maui.Controls.Flex.Grow.get -> float
+Microsoft.Maui.Controls.Flex.Shrink.get -> float
+Microsoft.Maui.Controls.FlexLayout.Gap.get -> double
+Microsoft.Maui.Controls.FlexLayout.Gap.set -> void
+~Microsoft.Maui.Controls.FlexLayout.GetFlex(Microsoft.Maui.IView view) -> Microsoft.Maui.Controls.Flex
+~Microsoft.Maui.Controls.FlexLayout.SetFlex(Microsoft.Maui.IView view, Microsoft.Maui.Controls.Flex flex) -> void
+Microsoft.Maui.Controls.FlexTypeConverter
+Microsoft.Maui.Controls.FlexTypeConverter.FlexTypeConverter() -> void
+override Microsoft.Maui.Controls.Flex.Equals(object? obj) -> bool
+override Microsoft.Maui.Controls.Flex.GetHashCode() -> int
+override Microsoft.Maui.Controls.Flex.ToString() -> string!
+override Microsoft.Maui.Controls.FlexTypeConverter.CanConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Type! sourceType) -> bool
+override Microsoft.Maui.Controls.FlexTypeConverter.ConvertFrom(System.ComponentModel.ITypeDescriptorContext? context, System.Globalization.CultureInfo? culture, object! value) -> object?
+static Microsoft.Maui.Controls.Flex.operator !=(Microsoft.Maui.Controls.Flex left, Microsoft.Maui.Controls.Flex right) -> bool
+static Microsoft.Maui.Controls.Flex.operator ==(Microsoft.Maui.Controls.Flex left, Microsoft.Maui.Controls.Flex right) -> bool
+~static Microsoft.Maui.Controls.FlexLayout.GetFlex(Microsoft.Maui.Controls.BindableObject bindable) -> Microsoft.Maui.Controls.Flex
+~static Microsoft.Maui.Controls.FlexLayout.SetFlex(Microsoft.Maui.Controls.BindableObject bindable, Microsoft.Maui.Controls.Flex flex) -> void
+~static readonly Microsoft.Maui.Controls.FlexLayout.FlexProperty -> Microsoft.Maui.Controls.BindableProperty
+~static readonly Microsoft.Maui.Controls.FlexLayout.GapProperty -> Microsoft.Maui.Controls.BindableProperty

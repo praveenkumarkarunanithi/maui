@@ -2,6 +2,7 @@ using System;
 using Microsoft.Maui.Graphics;
 using static Microsoft.Maui.Primitives.Dimension;
 using UIKit;
+using Microsoft.Maui.Layouts;
 using RectangleF = CoreGraphics.CGRect;
 using SizeF = CoreGraphics.CGSize;
 
@@ -10,6 +11,12 @@ namespace Microsoft.Maui.Handlers
 	public partial class LabelHandler : ViewHandler<ILabel, MauiLabel>
 	{
 		protected override MauiLabel CreatePlatformView() => new MauiLabel();
+
+		bool TryGetFirstBaseline(double width, double height, out double baseline)
+		{
+			baseline = 0;
+			return ContainerView is null && PlatformView.TryGetFirstBaseline(width, height, out baseline);
+		}
 
 		public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
 		{

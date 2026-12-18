@@ -2,8 +2,25 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="Microsoft.Maui.Controls.Xaml.UnitTests.Maui20837">
-    <FlexLayout x:Name="layout" Wrap="Wrap" RowGap="{Binding Row}" ColumnGap="{Binding Column}"
-                JustifyLastLine="Start" MaxItemsPerLine="2">
-        <Label x:Name="child" Text="Item" FlexLayout.Grow="1" FlexLayout.WrapBefore="True" />
-    </FlexLayout>
+    <VerticalStackLayout>
+        <FlexLayout x:Name="layout" Wrap="Wrap" RowGap="{Binding Row}" ColumnGap="{Binding Column}"
+                    JustifyLastLine="Start" MaxItemsPerLine="2">
+            <Label x:Name="child" Text="Item" FlexLayout.Grow="1" FlexLayout.WrapBefore="True" />
+        </FlexLayout>
+        <FlexLayout x:Name="shorthandFirst" Wrap="Wrap" AlignContent="Start" AlignItems="Start"
+                    MaxItemsPerLine="2" Gap="{Binding Uniform}" RowGap="0">
+            <BoxView HeightRequest="10" FlexLayout.Flex="1 1 20" FlexLayout.Grow="0" />
+            <BoxView WidthRequest="20" HeightRequest="10" />
+            <BoxView WidthRequest="20" HeightRequest="10" />
+        </FlexLayout>
+        <FlexLayout x:Name="overridesFirst" Wrap="Wrap" AlignContent="Start" AlignItems="Start"
+                    MaxItemsPerLine="2" RowGap="0" Gap="{Binding Uniform}">
+            <BoxView HeightRequest="10" FlexLayout.Grow="0" FlexLayout.Flex="1 1 20" />
+            <BoxView WidthRequest="20" HeightRequest="10" />
+            <BoxView WidthRequest="20" HeightRequest="10" />
+        </FlexLayout>
+        <FlexLayout x:Name="baselineLayout" AlignItems="Baseline">
+            <Label x:Name="baselineChild" Text="Baseline" FlexLayout.AlignSelf="Baseline" />
+        </FlexLayout>
+    </VerticalStackLayout>
 </ContentPage>

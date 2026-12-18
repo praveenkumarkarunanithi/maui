@@ -1,4 +1,6 @@
 #nullable enable
+Microsoft.Maui.Layouts.FlexAlignItems.Baseline = 8 -> Microsoft.Maui.Layouts.FlexAlignItems
+Microsoft.Maui.Layouts.FlexAlignSelf.Baseline = 8 -> Microsoft.Maui.Layouts.FlexAlignSelf
 Microsoft.Maui.IContentButton
 Microsoft.Maui.IButton.Menu.get -> Microsoft.Maui.IMenuFlyout?
 static Microsoft.Maui.Handlers.ButtonHandler.MapMenu(Microsoft.Maui.Handlers.IButtonHandler! handler, Microsoft.Maui.IButton! button) -> void

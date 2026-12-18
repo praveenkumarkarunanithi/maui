@@ -178,6 +178,7 @@ namespace Microsoft.Maui.Layouts
 			int previousOrder = int.MinValue;
 			bool sorted = true;
 			var alignItems = layout.AlignItems;
+			bool vertical = layout.Direction is FlexDirection.Column or FlexDirection.ColumnReverse;
 			for (int i = 0; i < count; i++)
 			{
 				var child = layout[i];
@@ -201,6 +202,9 @@ namespace Microsoft.Maui.Layouts
 				sorted &= order >= previousOrder;
 				previousOrder = order;
 				var align = layout.GetAlignSelf(child);
+				var itemAlign = align == FlexAlignSelf.Auto ? alignItems : (FlexAlignItems)align;
+				if (itemAlign == FlexAlignItems.Baseline && vertical)
+					itemAlign = FlexAlignItems.Start;
 				pass.Items[itemCount++] = new Item
 				{
 					Index = i,
@@ -209,7 +213,7 @@ namespace Microsoft.Maui.Layouts
 					Grow = Weight(layout.GetGrow(child)),
 					Shrink = Weight(layout.GetShrink(child)),
 					WrapBefore = wrap && getWrapBefore(child),
-					Align = align == FlexAlignSelf.Auto ? alignItems : (FlexAlignItems)align
+					Align = itemAlign
 				};
 			}
 
@@ -304,6 +308,7 @@ namespace Microsoft.Maui.Layouts
 			for (int i = first; i < end; i++)
 			{
 				ref var item = ref pass.Items[i];
+				var child = layout[item.Index];
 				line.Main += item.Main - item.BaseMain;
 				ref var cache = ref pass.Measurements[item.Index];
 				bool allocated = item.Main != item.BaseMain || (item.AdjustedBasis && item.Main != item.NaturalMain) || cache.UsedAllocation;
@@ -322,13 +327,45 @@ namespace Microsoft.Maui.Layouts
 				if (allocated && !item.ExplicitCross)
 					item.Cross = Math.Max(0, vertical ? cache.Last.Width : cache.Last.Height);
 
-				line.Cross = Math.Max(line.Cross, item.Cross + item.CrossLeading + item.CrossTrailing);
+				if (item.Align == FlexAlignItems.Baseline &&
+					TryGetFirstBaseline(child, item.Main, item.Cross, out double baseline) &&
+					double.IsFinite(baseline) && baseline >= 0 && baseline <= item.Cross)
+				{
+					item.Baseline = baseline;
+					item.HasBaseline = true;
+					line.Baseline = Math.Max(line.Baseline, item.CrossLeading + baseline);
+					line.BelowBaseline = Math.Max(line.BelowBaseline, item.CrossTrailing + item.Cross - baseline);
+					line.HasBaseline = true;
+				}
+				else
+				{
+					item.HasBaseline = false;
+					line.Cross = Math.Max(line.Cross, item.Cross + item.CrossLeading + item.CrossTrailing);
+				}
 			}
+
+			if (line.HasBaseline)
+				line.Cross = Math.Max(line.Cross, line.Baseline + line.BelowBaseline);
 
 			EnsureCapacity(ref pass.Lines, lineCount + 1);
 			pass.Lines[lineCount++] = line;
 			desiredMain = Math.Max(desiredMain, line.Main);
 			desiredCross += line.Cross;
+		}
+
+		static bool TryGetFirstBaseline(IView view, double width, double height, out double baseline)
+		{
+			if (view.Handler is IFlexBaselineProvider handlerProvider &&
+				handlerProvider.TryGetFirstBaseline(width, height, out baseline))
+			{
+				return true;
+			}
+
+			if (view is IFlexBaselineProvider viewProvider)
+				return viewProvider.TryGetFirstBaseline(width, height, out baseline);
+
+			baseline = 0;
+			return false;
 		}
 
 		static void DistributeFlex(Span<Item> items, double free)
@@ -417,6 +454,9 @@ namespace Microsoft.Maui.Layouts
 					double crossSize = item.Cross;
 					double crossPosition = crossStart + item.CrossLeading;
 					double extra = lineCross - crossSize - item.CrossLeading - item.CrossTrailing;
+					if (line.HasBaseline && item.HasBaseline)
+						crossPosition = crossStart + line.Baseline - item.CrossLeading - item.Baseline;
+
 					switch (item.Align)
 					{
 						case FlexAlignItems.Stretch when !item.ExplicitCross:
@@ -471,8 +511,8 @@ namespace Microsoft.Maui.Layouts
 		{
 			public int Index, Order;
 			public double Main, BaseMain, Minimum, Maximum, Cross, NaturalMain, CrossOffer, Grow, Shrink;
-			public double MainLeading, MainTrailing, CrossLeading, CrossTrailing;
-			public bool ExplicitCross, AdjustedBasis, WrapBefore;
+			public double MainLeading, MainTrailing, CrossLeading, CrossTrailing, Baseline;
+			public bool ExplicitCross, AdjustedBasis, WrapBefore, HasBaseline;
 			public FlexBasis Basis;
 			public FlexAlignItems Align;
 
@@ -482,7 +522,8 @@ namespace Microsoft.Maui.Layouts
 		struct Line
 		{
 			public int First, End;
-			public double Main, Cross;
+			public double Main, Cross, Baseline, BelowBaseline;
+			public bool HasBaseline;
 		}
 
 		struct Measurement(Size natural, double mainOffer, double crossOffer, bool vertical)

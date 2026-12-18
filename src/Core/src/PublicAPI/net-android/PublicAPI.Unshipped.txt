@@ -1,4 +1,6 @@
 ﻿#nullable enable
+Microsoft.Maui.Layouts.FlexAlignItems.Baseline = 8 -> Microsoft.Maui.Layouts.FlexAlignItems
+Microsoft.Maui.Layouts.FlexAlignSelf.Baseline = 8 -> Microsoft.Maui.Layouts.FlexAlignSelf
 Microsoft.Maui.Handlers.ContentButtonHandler
 Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler() -> void
 Microsoft.Maui.Handlers.ContentButtonHandler.ContentButtonHandler(Microsoft.Maui.IPropertyMapper? mapper) -> void

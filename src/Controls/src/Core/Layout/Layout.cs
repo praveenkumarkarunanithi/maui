@@ -75,6 +75,7 @@ namespace Microsoft.Maui.Controls
 					return;
 				}
 
+				ValidateChild(value);
 				_children.RemoveAt(index);
 				UntrackChildZIndex(old);
 				if (old is Element oldElement)
@@ -188,6 +189,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			ValidateChild(child);
 			var index = _children.Count;
 			_children.Add(child);
 			TrackChildZIndex(child);
@@ -360,6 +362,7 @@ namespace Microsoft.Maui.Controls
 				return;
 			}
 
+			ValidateChild(child);
 			_children.Insert(index, child);
 			TrackChildZIndex(child);
 
@@ -418,6 +421,8 @@ namespace Microsoft.Maui.Controls
 
 			OnRemove(index, child);
 		}
+
+		private protected virtual void ValidateChild(IView child) { }
 
 		/// <summary>
 		/// Invoked when <see cref="Add(IView)"/> is called and notifies the handler associated to this layout.

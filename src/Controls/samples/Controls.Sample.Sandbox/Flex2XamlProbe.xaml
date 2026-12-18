@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- FLEX2TEST probe for XAML type converters, Style setters, compiled bindings and BindableLayout.
+     In a UseFlexLayout2=false build it is constructed only by the logged I-xaml-compiled probe. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Maui.Controls.Sample"
+             x:Class="Maui.Controls.Sample.Flex2XamlProbe"
+             x:DataType="local:Flex2XamlProbeModel">
+    <ContentView.Resources>
+        <Style x:Key="GapStyle" TargetType="FlexLayout">
+            <Setter Property="Gap" Value="10" />
+            <Setter Property="RowGap" Value="6" />
+        </Style>
+    </ContentView.Resources>
+    <VerticalStackLayout Spacing="8">
+        <FlexLayout x:Name="StyledLayout" AutomationId="XamlStyled" Style="{StaticResource GapStyle}"
+                    WidthRequest="120" HorizontalOptions="Start" Wrap="Wrap" AlignItems="Start" AlignContent="Start" BackgroundColor="LightGray">
+            <BoxView AutomationId="A" WidthRequest="30" HeightRequest="20" Color="CornflowerBlue" />
+            <BoxView AutomationId="B" WidthRequest="30" HeightRequest="20" Color="Orange" />
+            <BoxView AutomationId="C" WidthRequest="30" HeightRequest="20" Color="MediumSeaGreen" />
+            <BoxView AutomationId="D" WidthRequest="30" HeightRequest="20" Color="Plum" />
+        </FlexLayout>
+        <FlexLayout x:Name="BoundLayout" AutomationId="XamlBound" Gap="8" RowGap="0" ColumnGap="{Binding ColumnGap}"
+                    JustifyContent="Center" JustifyLastLine="Start" MaxItemsPerLine="3" Wrap="Wrap" AlignItems="Baseline" AlignContent="Start"
+                    WidthRequest="220" HorizontalOptions="Start" BackgroundColor="LightGray" BindableLayout.ItemsSource="{Binding Items}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="local:Flex2XamlItem">
+                    <Label AutomationId="{Binding Text}" Text="{Binding Text}" FontSize="{Binding Size}" BackgroundColor="LightBlue"
+                           FlexLayout.Flex="0 1 Auto" FlexLayout.WrapBefore="{Binding Break}" />
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </FlexLayout>
+        <FlexLayout x:Name="OrderLayout" AutomationId="XamlOrder" WidthRequest="200" HorizontalOptions="Start" AlignItems="Start" BackgroundColor="LightGray">
+            <BoxView AutomationId="A" FlexLayout.Grow="3" FlexLayout.Flex="1 1 0" HeightRequest="20" Color="CornflowerBlue" />
+            <BoxView AutomationId="B" FlexLayout.Flex="1 1 0" FlexLayout.Grow="3" HeightRequest="20" Color="Orange" />
+            <BoxView AutomationId="C" FlexLayout.Flex="1 1 0" HeightRequest="20" Color="MediumSeaGreen" />
+        </FlexLayout>
+        <FlexLayout x:Name="AlignSelfLayout" AutomationId="XamlAlignSelf" HeightRequest="70" WidthRequest="300" HorizontalOptions="Start" AlignItems="Center" BackgroundColor="LightGray">
+            <Label AutomationId="A" Text="AgA" FontSize="12" FlexLayout.AlignSelf="Baseline" BackgroundColor="CornflowerBlue" />
+            <Label AutomationId="B" Text="AgB" FontSize="20" BackgroundColor="Orange" />
+            <Label AutomationId="C" Text="AgC" FontSize="32" FlexLayout.AlignSelf="Baseline" BackgroundColor="MediumSeaGreen" />
+        </FlexLayout>
+    </VerticalStackLayout>
+</ContentView>

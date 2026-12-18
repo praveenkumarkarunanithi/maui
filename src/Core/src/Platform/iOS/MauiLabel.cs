@@ -383,6 +383,24 @@ namespace Microsoft.Maui.Platform
 			return rect;
 		}
 
+		internal bool TryGetFirstBaseline(double width, double height, out double baseline)
+		{
+			baseline = 0;
+			if (IsTextSelectable || HasHadAttributedText || string.IsNullOrEmpty(Text) || Font is null)
+				return false;
+
+			var rect = GetInsetRect(new RectangleF(0, 0, (nfloat)width, (nfloat)height));
+			if (_verticalAlignment != UIControlContentVerticalAlignment.Center
+				&& _verticalAlignment != UIControlContentVerticalAlignment.Fill)
+			{
+				rect = AlignVertical(rect);
+			}
+
+			var textRect = TextRectForBounds(rect, Lines);
+			baseline = textRect.Y + Font.Ascender;
+			return double.IsFinite((double)baseline) && baseline >= 0 && baseline <= height;
+		}
+
 		public override SizeF SizeThatFits(SizeF size)
 		{
 			// Prior to calculating the text size, reduce the padding, and then add the padding back in the AddInsets method.

@@ -1,11 +1,28 @@
 #nullable enable
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Handlers
 {
 	public partial class LabelHandler : ViewHandler<ILabel, TextBlock>
 	{
 		protected override TextBlock CreatePlatformView() => new TextBlock();
+
+		bool TryGetFirstBaseline(double width, double height, out double baseline)
+		{
+			baseline = 0;
+			if (ContainerView is not null || string.IsNullOrEmpty(PlatformView.Text))
+				return false;
+
+			baseline = PlatformView.BaselineOffset;
+			if (PlatformView.Inlines.Count == 0)
+			{
+				// TextBlock.BaselineOffset omits top padding for plain Text content.
+				baseline += PlatformView.Padding.Top;
+			}
+
+			return double.IsFinite(baseline) && baseline >= 0 && baseline <= height;
+		}
 
 		public override bool NeedsContainer =>
 			VirtualView?.Background != null ||

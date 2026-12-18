@@ -1,17 +1,17 @@
 ﻿using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
-using Flex = Microsoft.Maui.Layouts.Flex;
+using LegacyFlex = Microsoft.Maui.Layouts.Flex;
 
 namespace Microsoft.Maui.Controls
 {
 	static class FlexExtensions
 	{
-		public static Rect GetFrame(this Flex.Item item)
+		public static Rect GetFrame(this LegacyFlex.Item item)
 		{
 			return new Rect(item.Frame[0], item.Frame[1], item.Frame[2], item.Frame[3]);
 		}
 
-		public static Size GetConstraints(this Flex.Item item)
+		public static Size GetConstraints(this LegacyFlex.Item item)
 		{
 			var widthConstraint = -1d;
 			var heightConstraint = -1d;
@@ -29,13 +29,13 @@ namespace Microsoft.Maui.Controls
 			return new Size(widthConstraint, heightConstraint);
 		}
 
-		public static Flex.Basis ToFlexBasis(this FlexBasis basis)
+		public static LegacyFlex.Basis ToFlexBasis(this FlexBasis basis)
 		{
 			if (basis.IsAuto)
-				return Flex.Basis.Auto;
+				return LegacyFlex.Basis.Auto;
 			if (basis.IsRelative)
-				return new Flex.Basis(basis.Length, isRelative: true);
-			return new Flex.Basis(basis.Length, isRelative: false);
+				return new LegacyFlex.Basis(basis.Length, isRelative: true);
+			return new LegacyFlex.Basis(basis.Length, isRelative: false);
 		}
 	}
 }

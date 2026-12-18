@@ -48,7 +48,8 @@ namespace Microsoft.Maui.Layouts
 		Center = Flex.AlignItems.Center,
 		Start = Flex.AlignItems.Start,
 		End = Flex.AlignItems.End,
-		//Baseline = Flex.AlignItems.Baseline,
+		/// <summary>Aligns the first text baseline of items in a row.</summary>
+		Baseline = Flex.AlignItems.Baseline,
 	}
 
 	[TypeConverter(typeof(Converters.FlexAlignSelfTypeConverter))]
@@ -59,7 +60,8 @@ namespace Microsoft.Maui.Layouts
 		Center = Flex.AlignSelf.Center,
 		Start = Flex.AlignSelf.Start,
 		End = Flex.AlignSelf.End,
-		//Baseline = Flex.AlignSelf.Baseline,
+		/// <summary>Aligns this item's first text baseline in a row.</summary>
+		Baseline = Flex.AlignSelf.Baseline,
 	}
 
 	[TypeConverter(typeof(Converters.FlexWrapTypeConverter))]

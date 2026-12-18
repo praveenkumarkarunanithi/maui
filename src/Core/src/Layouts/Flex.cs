@@ -68,7 +68,7 @@ namespace Microsoft.Maui.Layouts.Flex
 		/// Whether an item should be packed at the end.
 		/// </summary>
 		End = 4,
-		//Baseline = 8,
+		Baseline = 8,
 	}
 
 	/// <summary>
@@ -96,7 +96,7 @@ namespace Microsoft.Maui.Layouts.Flex
 		/// Whether an item should be packed at the end.
 		/// </summary>
 		End = 4,
-		//Baseline = 8,
+		Baseline = 8,
 	}
 
 	/// <summary>

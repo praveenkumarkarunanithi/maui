@@ -2,6 +2,7 @@ using Android.Text;
 using Android.Views;
 using AndroidX.AppCompat.Widget;
 using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Layouts;
 
 namespace Microsoft.Maui.Handlers
 {
@@ -12,6 +13,16 @@ namespace Microsoft.Maui.Handlers
 
 		protected override AppCompatTextView CreatePlatformView()
 			=> new MauiTextView(Context);
+
+		bool TryGetFirstBaseline(double width, double height, out double baseline)
+		{
+			baseline = 0;
+			if (ContainerView is not null || PlatformView.Baseline < 0)
+				return false;
+
+			baseline = Context.FromPixels(PlatformView.Baseline);
+			return double.IsFinite(baseline) && baseline <= height;
+		}
 
 		public override void PlatformArrange(Rect frame)
 		{

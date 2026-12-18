@@ -5,10 +5,11 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
-using Flex = Microsoft.Maui.Layouts.Flex;
 
 namespace Microsoft.Maui.Controls.Compatibility
 {
+	using Flex = Microsoft.Maui.Layouts.Flex;
+
 	[ContentProperty(nameof(Children))]
 	[Obsolete("Use Microsoft.Maui.Controls.FlexLayout instead. For more information, see https://learn.microsoft.com/dotnet/maui/migration/layouts")]
 	public class FlexLayout : Layout<View>
@@ -175,9 +176,15 @@ namespace Microsoft.Maui.Controls.Compatibility
 		{
 			if (!bindable.IsSet(FlexItemProperty))
 				return;
-			GetFlexItem(bindable).AlignSelf = (Flex.AlignSelf)newValue;
+			GetFlexItem(bindable).AlignSelf = ToLegacyAlignSelf(newValue);
 			((VisualElement)bindable).InvalidateMeasureInternal(InvalidationTrigger.MeasureChanged);
 		}
+
+		static Flex.AlignItems ToLegacyAlignItems(FlexAlignItems value) =>
+			(Flex.AlignItems)(value == FlexAlignItems.Baseline ? FlexAlignItems.Start : value);
+
+		static Flex.AlignSelf ToLegacyAlignSelf(FlexAlignSelf value) =>
+			(Flex.AlignSelf)(value == FlexAlignSelf.Baseline ? FlexAlignSelf.Start : value);
 
 		static void OnBasisPropertyChanged(BindableObject bindable, FlexBasis oldValue, FlexBasis newValue)
 		{
@@ -219,7 +226,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 			var flexLayout = (FlexLayout)bindable;
 			if (flexLayout._root == null)
 				return;
-			flexLayout._root.AlignItems = (Flex.AlignItems)newValue;
+			flexLayout._root.AlignItems = ToLegacyAlignItems(newValue);
 			flexLayout.InvalidateLayout();
 		}
 
@@ -271,7 +278,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 		void InitLayoutProperties(Flex.Item item)
 		{
 			item.AlignContent = (Flex.AlignContent)GetValue((BindableProperty<FlexAlignContent>)AlignContentProperty);
-			item.AlignItems = (Flex.AlignItems)GetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty);
+			item.AlignItems = ToLegacyAlignItems(GetValue((BindableProperty<FlexAlignItems>)AlignItemsProperty));
 			item.Direction = (Flex.Direction)GetValue((BindableProperty<FlexDirection>)DirectionProperty);
 			item.JustifyContent = (Flex.Justify)GetValue((BindableProperty<FlexJustify>)JustifyContentProperty);
 			item.Wrap = (Flex.Wrap)GetValue((BindableProperty<FlexWrap>)WrapProperty);
@@ -327,7 +334,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 			item.Grow = view.GetValue((BindableProperty<float>)GrowProperty);
 			item.Shrink = view.GetValue((BindableProperty<float>)ShrinkProperty);
 			item.Basis = view.GetValue((BindableProperty<FlexBasis>)BasisProperty).ToFlexBasis();
-			item.AlignSelf = (Flex.AlignSelf)view.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty);
+			item.AlignSelf = ToLegacyAlignSelf(view.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty));
 			var (mleft, mtop, mright, mbottom) = view.GetValue((BindableProperty<Thickness>)MarginProperty);
 			item.MarginLeft = (float)mleft;
 			item.MarginTop = (float)mtop;
@@ -476,7 +483,7 @@ namespace Microsoft.Maui.Controls.Compatibility
 				if (GetFlexItem(child) is Flex.Item item)
 				{
 					item.Shrink = child.GetValue((BindableProperty<float>)ShrinkProperty);
-					item.AlignSelf = (Flex.AlignSelf)child.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty);
+					item.AlignSelf = ToLegacyAlignSelf(child.GetValue((BindableProperty<FlexAlignSelf>)AlignSelfProperty));
 				}
 			}
 			_measuring = false;
