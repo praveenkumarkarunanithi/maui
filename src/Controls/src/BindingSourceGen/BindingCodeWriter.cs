@@ -266,9 +266,10 @@ public static class BindingCodeWriter
 			Indent();
 
 			var assignedValueExpression = valueVariableName;
+			var conversions = binding.SetterOptions.ValueConversions;
 
-			// early return for nullable values if the setter doesn't accept them
-			if (binding.PropertyType.IsNullable && !binding.SetterOptions.AcceptsNullValue)
+			if (!binding.SetterOptions.AcceptsNullValue
+				&& (binding.PropertyType.IsNullable || (conversions.Length > 0 && !binding.PropertyType.IsValueType)))
 			{
 				if (binding.PropertyType.IsValueType)
 				{
@@ -281,7 +282,6 @@ public static class BindingCodeWriter
 				}
 			}
 
-			var conversions = binding.SetterOptions.ValueConversions;
 			for (int i = 0; i < conversions.Length; i++)
 			{
 				var conversion = conversions[i];

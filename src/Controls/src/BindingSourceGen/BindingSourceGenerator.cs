@@ -326,14 +326,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return options with { IsWritable = false };
 		}
 
-		// Nullable values are unwrapped by the setter's early return when the member doesn't accept null.
-		var fromType = !options.AcceptsNullValue
-			&& valueType is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType
-			? nullableType.TypeArguments[0]
-			: valueType;
-		var conversions = new SetterConversion[path.Count - 1 - targetIndex];
+		var operandTypes = new ITypeSymbol[path.Count - 1 - targetIndex];
 		var expression = Unwrap(lambdaBodyExpression);
-		for (int i = 0; i < conversions.Length; i++)
+		for (int i = 0; i < operandTypes.Length; i++)
 		{
 			expression = expression switch
 			{
@@ -346,7 +341,7 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				return options with { IsWritable = false };
 			}
 
-			if (i == conversions.Length - 1)
+			if (i == operandTypes.Length - 1)
 			{
 				// Use the assigned member's actual type, not the nullable type that `?.` lifts it to.
 				while (expression is ConditionalAccessExpressionSyntax conditionalAccess)
@@ -366,17 +361,47 @@ public class BindingSourceGenerator : IIncrementalGenerator
 				{
 					return options with { IsWritable = false };
 				}
+
+				if (options.AcceptsNullValue
+					&& (symbol?.GetAttributes().Any(IsDisallowNull) == true
+						|| (writeSymbol is IMethodSymbol setter && setter.Parameters.Last().GetAttributes().Any(IsDisallowNull))))
+				{
+					options = options with { AcceptsNullValue = false };
+				}
 			}
 
-			var toType = semanticModel.GetTypeInfo(expression).Type;
-			var conversion = toType is null ? default : semanticModel.Compilation.ClassifyConversion(fromType, toType);
-			if (toType is null || !conversion.Exists || conversion.IsUserDefined)
+			if (semanticModel.GetTypeInfo(expression).Type is not { } operandType)
 			{
 				return options with { IsWritable = false };
 			}
 
+			operandTypes[i] = operandType;
+		}
+
+		// Nullable values are unwrapped by the setter's early return when the member doesn't accept null.
+		var fromType = !options.AcceptsNullValue
+			&& valueType is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType
+			? nullableType.TypeArguments[0]
+			: valueType;
+		var conversions = new SetterConversion[operandTypes.Length];
+		for (int i = 0; i < operandTypes.Length; i++)
+		{
+			var toType = operandTypes[i];
+			var conversion = semanticModel.Compilation.ClassifyConversion(fromType, toType);
+			if (!conversion.Exists || conversion.IsUserDefined)
+			{
+				return options with { IsWritable = false };
+			}
+
+			// Reference casts preserve null when the setter's guards allow it.
+			var targetType = toType.CreateTypeDescription(enabledNullable);
+			if (toType.IsReferenceType)
+			{
+				targetType = targetType with { IsNullable = options.AcceptsNullValue };
+			}
+
 			conversions[i] = new SetterConversion(
-				toType.CreateTypeDescription(enabledNullable),
+				targetType,
 				RequiresTypeCheck: conversion.IsExplicit && (conversion.IsReference || conversion.IsUnboxing),
 				RequiresNullCheck: IsNullableValueType(fromType) && toType.IsValueType && !IsNullableValueType(toType));
 			fromType = toType;
@@ -386,6 +411,9 @@ public class BindingSourceGenerator : IIncrementalGenerator
 
 		static bool IsNullableValueType(ITypeSymbol type)
 			=> type is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T };
+
+		static bool IsDisallowNull(AttributeData attribute)
+			=> attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DisallowNullAttribute";
 
 		static ExpressionSyntax? Unwrap(ExpressionSyntax? expression)
 		{

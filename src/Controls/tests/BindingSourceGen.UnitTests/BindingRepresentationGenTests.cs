@@ -1232,6 +1232,29 @@ public class BindingRepresentationGenTests
 	}
 
 	[Fact]
+	public void TrailingCastChainToNullableReferenceMemberGeneratesNoWarnings()
+	{
+		var source = """
+        using System.Diagnostics.CodeAnalysis;
+        using Microsoft.Maui.Controls;
+        var label = new Label();
+        label.SetBinding(Label.BindingContextProperty, static (Foo f) => (object)(string)f.Value);
+
+        class Foo
+        {
+            [NotNull]
+            public object? Value { get => field ?? "start"; set; }
+        }
+        """;
+
+		var result = SourceGenHelpers.Run(source);
+
+		Assert.Empty(result.SourceCompilationDiagnostics);
+		Assert.Empty(result.GeneratedCodeCompilationDiagnostics);
+		Assert.True(result.Binding?.SetterOptions.IsWritable);
+	}
+
+	[Fact]
 	public void TrailingCastWithoutAnAssignmentTargetIsNotWritable()
 	{
 		var source = """

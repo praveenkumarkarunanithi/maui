@@ -127,6 +127,43 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		}
 
 		[Fact]
+		public void TrailingCastChainWritesNullToNullableReferenceMember()
+		{
+			var vm = new TrailingCastViewModel();
+			var target = new TrailingCastObjectTarget { BindingContext = vm };
+			target.SetBinding(TrailingCastObjectTarget.ValueProperty,
+				Binding.Create(static (TrailingCastViewModel vm) => (object)(string)vm.FallbackValue, BindingMode.TwoWay));
+
+			target.Value = "edited";
+			Assert.Equal("edited", vm.StoredFallbackValue);
+
+			target.Value = 5;
+			Assert.Equal("edited", vm.StoredFallbackValue);
+
+			target.Value = null;
+			Assert.Null(vm.StoredFallbackValue);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TrailingCastHonorsDisallowNullOnNullableMember(bool chained)
+		{
+			var vm = new TrailingCastViewModel();
+			var target = new TrailingCastObjectTarget { BindingContext = vm };
+			target.SetBinding(TrailingCastObjectTarget.ValueProperty,
+				chained
+					? Binding.Create(static (TrailingCastViewModel vm) => (object)(string)vm.DisallowNullValue, BindingMode.TwoWay)
+					: Binding.Create(static (TrailingCastViewModel vm) => (object)vm.DisallowNullValue, BindingMode.TwoWay));
+
+			target.Value = "edited";
+			Assert.Equal("edited", vm.StoredFallbackValue);
+
+			target.Value = null;
+			Assert.Equal("edited", vm.StoredFallbackValue);
+		}
+
+		[Fact]
 		public void TrailingEnumCastConvertsBackToSourceType()
 		{
 			var vm = new TrailingCastViewModel();
@@ -228,6 +265,25 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			public Dictionary<string, object> Values { get; } = new() { ["name"] = "start" };
 			public int? PrivateNumber { get; private set; } = 1;
 			public TrailingCastNested? Nested { get; set; } = new TrailingCastNested();
+
+			object? _fallbackValue;
+
+			[System.Diagnostics.CodeAnalysis.NotNull]
+			public object? FallbackValue
+			{
+				get => _fallbackValue ?? "start";
+				set => _fallbackValue = value;
+			}
+
+			public object? StoredFallbackValue => _fallbackValue;
+
+			[System.Diagnostics.CodeAnalysis.NotNull]
+			[System.Diagnostics.CodeAnalysis.DisallowNull]
+			public object? DisallowNullValue
+			{
+				get => _fallbackValue ?? "start";
+				set => _fallbackValue = value;
+			}
 		}
 
 		internal enum TrailingCastChoice
