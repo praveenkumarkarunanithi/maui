@@ -315,67 +315,77 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			return options;
 		}
 
-		if (path.Count == 1)
+		var targetIndex = path.Count - 1;
+		while (targetIndex >= 0 && path[targetIndex] is Cast)
+		{
+			targetIndex--;
+		}
+
+		if (targetIndex < 0)
 		{
 			return options with { IsWritable = false };
 		}
 
-		// Keep the existing behavior for chains of trailing casts.
-		var target = path[path.Count - 2];
-		if (target is Cast)
-		{
-			return options;
-		}
-
-		var expression = Unwrap(lambdaBodyExpression) switch
-		{
-			CastExpressionSyntax cast => Unwrap(cast.Expression),
-			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => Unwrap(binary.Left),
-			_ => null,
-		};
-		if (expression is null)
-		{
-			return options;
-		}
-
-		// The type of the assigned member or element, not the nullable type that `?.` lifts it to
-		while (expression is ConditionalAccessExpressionSyntax conditionalAccess)
-		{
-			expression = conditionalAccess.WhenNotNull;
-		}
-
-		var symbol = semanticModel.GetSymbolInfo(expression).Symbol;
-		var writeSymbol = symbol is IPropertySymbol property ? property.SetMethod : symbol;
-		var member = target is ConditionalAccess conditionalTarget ? conditionalTarget.Part : target;
-
-		// The generated interceptor is outside the source type. Only emit a write when it can reach
-		// the target directly or the path already supports an unsafe accessor for it.
-		if (writeSymbol is { IsStatic: true }
-			|| (writeSymbol is not null
-				&& !semanticModel.Compilation.IsSymbolAccessibleWithin(writeSymbol, semanticModel.Compilation.Assembly)
-				&& member is not MemberAccess { IsSetterAccessible: false }))
-		{
-			return options with { IsWritable = false };
-		}
-
-		// Nullable values are unwrapped by the setter's early return when the member doesn't accept null
-		ITypeSymbol fromType = !options.AcceptsNullValue && valueType is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType
+		// Nullable values are unwrapped by the setter's early return when the member doesn't accept null.
+		var fromType = !options.AcceptsNullValue
+			&& valueType is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType
 			? nullableType.TypeArguments[0]
 			: valueType;
-
-		var toType = semanticModel.GetTypeInfo(expression).Type;
-		var conversion = toType is null ? default : semanticModel.Compilation.ClassifyConversion(fromType, toType);
-		if (toType is null || !conversion.Exists || conversion.IsUserDefined)
+		var conversions = new SetterConversion[path.Count - 1 - targetIndex];
+		var expression = Unwrap(lambdaBodyExpression);
+		for (int i = 0; i < conversions.Length; i++)
 		{
-			return options with { IsWritable = false };
+			expression = expression switch
+			{
+				CastExpressionSyntax cast => Unwrap(cast.Expression),
+				BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => Unwrap(binary.Left),
+				_ => null,
+			};
+			if (expression is null)
+			{
+				return options with { IsWritable = false };
+			}
+
+			if (i == conversions.Length - 1)
+			{
+				// Use the assigned member's actual type, not the nullable type that `?.` lifts it to.
+				while (expression is ConditionalAccessExpressionSyntax conditionalAccess)
+				{
+					expression = conditionalAccess.WhenNotNull;
+				}
+
+				var symbol = semanticModel.GetSymbolInfo(expression).Symbol;
+				var writeSymbol = symbol is IPropertySymbol property ? property.SetMethod : symbol;
+				var target = path[targetIndex];
+				var member = target is ConditionalAccess conditionalTarget ? conditionalTarget.Part : target;
+
+				if (writeSymbol is { IsStatic: true }
+					|| (writeSymbol is not null
+						&& !semanticModel.Compilation.IsSymbolAccessibleWithin(writeSymbol, semanticModel.Compilation.Assembly)
+						&& member is not MemberAccess { IsSetterAccessible: false }))
+				{
+					return options with { IsWritable = false };
+				}
+			}
+
+			var toType = semanticModel.GetTypeInfo(expression).Type;
+			var conversion = toType is null ? default : semanticModel.Compilation.ClassifyConversion(fromType, toType);
+			if (toType is null || !conversion.Exists || conversion.IsUserDefined)
+			{
+				return options with { IsWritable = false };
+			}
+
+			conversions[i] = new SetterConversion(
+				toType.CreateTypeDescription(enabledNullable),
+				RequiresTypeCheck: conversion.IsExplicit && (conversion.IsReference || conversion.IsUnboxing),
+				RequiresNullCheck: IsNullableValueType(fromType) && toType.IsValueType && !IsNullableValueType(toType));
+			fromType = toType;
 		}
 
-		return options with
-		{
-			ValueConversion = new SetterConversion(
-				toType.CreateTypeDescription(enabledNullable),
-				RequiresTypeCheck: conversion.IsExplicit && (conversion.IsReference || conversion.IsUnboxing)),
-		};
+		return options with { ValueConversions = new(conversions) };
+
+		static bool IsNullableValueType(ITypeSymbol type)
+			=> type is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T };
 
 		static ExpressionSyntax? Unwrap(ExpressionSyntax? expression)
 		{

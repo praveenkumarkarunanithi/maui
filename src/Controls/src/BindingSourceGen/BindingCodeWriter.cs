@@ -272,42 +272,44 @@ public static class BindingCodeWriter
 			{
 				if (binding.PropertyType.IsValueType)
 				{
-					AppendLine($"if (!{valueVariableName}.HasValue)");
+					AppendReturnIf($"!{valueVariableName}.HasValue");
 					assignedValueExpression = $"{valueVariableName}.Value";
 				}
 				else
 				{
-					AppendLine($"if ({valueVariableName} is null)");
+					AppendReturnIf($"{valueVariableName} is null");
 				}
-				AppendLine('{');
-				Indent();
-				AppendLine("return;");
-				Unindent();
-				AppendLine('}');
 			}
 
-			IEnumerable<IPathPart> path = binding.Path;
-			var conversion = binding.SetterOptions.ValueConversion;
-			if (conversion is not null)
+			var conversions = binding.SetterOptions.ValueConversions;
+			for (int i = 0; i < conversions.Length; i++)
 			{
-				path = binding.Path.Take(binding.Path.Length - 1);
+				var conversion = conversions[i];
 				var targetType = conversion.TargetType;
 				if (conversion.RequiresTypeCheck)
 				{
 					var acceptsNull = binding.SetterOptions.AcceptsNullValue && (!targetType.IsValueType || targetType.IsNullable);
 					var pattern = acceptsNull ? $"not (null or {targetType.GlobalName})" : $"not {targetType.GlobalName}";
-					AppendLine($"if ({assignedValueExpression} is {pattern})");
-					AppendLine('{');
-					Indent();
-					AppendLine("return;");
-					Unindent();
-					AppendLine('}');
+					AppendReturnIf($"{assignedValueExpression} is {pattern}");
+				}
+				else if (conversion.RequiresNullCheck)
+				{
+					AppendReturnIf($"{assignedValueExpression} is null");
 				}
 
 				assignedValueExpression = $"({targetType}){assignedValueExpression}";
+				if (i < conversions.Length - 1)
+				{
+					var convertedValue = $"{valueVariableName}{i}";
+					AppendLine($"var {convertedValue} = {assignedValueExpression};");
+					assignedValueExpression = convertedValue;
+				}
 			}
 
-			var setter = Setter.From(path, sourceVariableName, assignedValueExpression, useConditionalTargetAccessor: conversion is not null);
+			IEnumerable<IPathPart> path = conversions.Length > 0
+				? binding.Path.Take(binding.Path.Length - conversions.Length)
+				: binding.Path;
+			var setter = Setter.From(path, sourceVariableName, assignedValueExpression, useConditionalTargetAccessor: conversions.Length > 0);
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");
@@ -352,6 +354,16 @@ public static class BindingCodeWriter
 
 			Unindent();
 			AppendLine("};");
+
+			void AppendReturnIf(string condition)
+			{
+				AppendLine($"if ({condition})");
+				AppendLine('{');
+				Indent();
+				AppendLine("return;");
+				Unindent();
+				AppendLine('}');
+			}
 		}
 
 		private void AppendHandlersArray(BindingInvocationDescription binding)
@@ -441,7 +453,8 @@ public static class BindingCodeWriter
 		{
 			// Append unsafe accessors as local methods for members with inaccessible accessors
 			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
-			var castTarget = binding.SetterOptions.ValueConversion is not null ? binding.Path[binding.Path.Length - 2] : null;
+			var conversionCount = binding.SetterOptions.ValueConversions.Length;
+			var castTarget = conversionCount > 0 ? binding.Path[binding.Path.Length - conversionCount - 1] : null;
 
 			foreach (var member in membersWithInaccessibleAccessors)
 			{

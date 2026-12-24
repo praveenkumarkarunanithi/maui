@@ -657,7 +657,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value"),
 					new Cast(new TypeDescription("string")),
 				]),
-				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("object"), RequiresTypeCheck: false)),
+				SetterOptions: new(IsWritable: true, ValueConversions: new([new(new TypeDescription("object"), RequiresTypeCheck: false)])),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -688,7 +688,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value"),
 					new Cast(new TypeDescription("string")),
 				]),
-				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("object"), RequiresTypeCheck: false)),
+				SetterOptions: new(IsWritable: true, ValueConversions: new([new(new TypeDescription("object"), RequiresTypeCheck: false)])),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -835,7 +835,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value", IsValueType: true),
 					new Cast(new TypeDescription("int", IsNullable: true, IsValueType: true)),
 				]),
-				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("int", IsValueType: true), RequiresTypeCheck: false)),
+				SetterOptions: new(IsWritable: true, ValueConversions: new([new(new TypeDescription("int", IsValueType: true), RequiresTypeCheck: false)])),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -867,7 +867,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value", IsValueType: true),
 					new Cast(new TypeDescription("int", IsValueType: true)),
 				]),
-				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("int", IsValueType: true), RequiresTypeCheck: false)),
+				SetterOptions: new(IsWritable: true, ValueConversions: new([new(new TypeDescription("int", IsValueType: true), RequiresTypeCheck: false)])),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -1177,7 +1177,7 @@ public class BindingRepresentationGenTests
 		Assert.Empty(codeGeneratorResult.SourceCompilationDiagnostics);
 		Assert.Empty(codeGeneratorResult.GeneratedCodeCompilationDiagnostics);
 		Assert.Equal(
-			new SetterOptions(IsWritable: true, AcceptsNullValue: true, ValueConversion: new(new TypeDescription("global::Pet", IsNullable: true), RequiresTypeCheck: true)),
+			new SetterOptions(IsWritable: true, AcceptsNullValue: true, ValueConversions: new([new(new TypeDescription("global::Pet", IsNullable: true), RequiresTypeCheck: true)])),
 			codeGeneratorResult.Binding?.SetterOptions);
 	}
 

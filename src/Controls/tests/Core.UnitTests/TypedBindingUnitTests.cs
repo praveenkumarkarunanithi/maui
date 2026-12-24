@@ -104,6 +104,28 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			Assert.Equal(3, vm.Number);
 		}
 
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void TrailingCastChainUnboxesBeforeConvertingToSourceType(bool nullableIntermediate)
+		{
+			var vm = new TrailingCastViewModel();
+			var target = new TrailingCastObjectTarget { BindingContext = vm };
+			target.SetBinding(TrailingCastObjectTarget.ValueProperty,
+				nullableIntermediate
+					? Binding.Create(static (TrailingCastViewModel vm) => (object?)(double?)vm.Number, BindingMode.TwoWay)
+					: Binding.Create(static (TrailingCastViewModel vm) => (object)(double)vm.Number, BindingMode.TwoWay));
+
+			target.Value = 3.7;
+			Assert.Equal(3, vm.Number);
+
+			target.Value = 8;
+			Assert.Equal(3, vm.Number);
+
+			target.Value = null;
+			Assert.Equal(3, vm.Number);
+		}
+
 		[Fact]
 		public void TrailingEnumCastConvertsBackToSourceType()
 		{
