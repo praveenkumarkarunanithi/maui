@@ -10,7 +10,8 @@ public sealed record Setter(
 	public static Setter From(
 		IEnumerable<IPathPart> path,
 		string sourceVariableName = "source",
-		string assignedValueExpression = "value")
+		string assignedValueExpression = "value",
+		bool useConditionalTargetAccessor = false)
 	{
 		string accessAccumulator = sourceVariableName;
 		List<string> patternMatchingExpressions = new();
@@ -25,6 +26,7 @@ public sealed record Setter(
 		}
 
 		var parts = path as IReadOnlyList<IPathPart> ?? path.ToArray();
+		var assignedPart = parts.LastOrDefault();
 
 		for (int i = 0; i < parts.Count; i++)
 		{
@@ -46,6 +48,12 @@ public sealed record Setter(
 				if (!skipConditionalAccess)
 				{
 					AddPatternMatchingExpression("{}");
+				}
+
+				if (isLastPart && useConditionalTargetAccessor)
+				{
+					assignedPart = innerPart;
+					continue;
 				}
 
 				var copyBackTarget = accessAccumulator;
@@ -84,7 +92,7 @@ public sealed record Setter(
 
 		return new Setter(
 			patternMatchingExpressions.ToArray(),
-			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, parts.Count > 0 ? parts[parts.Count - 1] : null, assignedValueExpression),
+			AssignmentStatement: BuildAssignmentStatement(accessAccumulator, assignedPart, assignedValueExpression),
 			CopyBackStatements: copyBackStatements.AsEnumerable().Reverse().ToArray());
 
 		// Whether the value produced by this part is an rvalue that has to be captured into a local

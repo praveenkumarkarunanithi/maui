@@ -203,7 +203,13 @@ public class BindingSourceGenerator : IIncrementalGenerator
 			SourceType: lambdaParamTypeResult.Value.CreateTypeDescription(enabledNullable),
 			PropertyType: lambdaReturnTypeResult.Value.CreateTypeDescription(enabledNullable),
 			Path: new EquatableArray<IPathPart>([.. pathParseResult.Value]),
-			SetterOptions: DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable),
+			SetterOptions: DeriveTrailingCastSetter(
+				DeriveSetterOptions(lambdaResult.Value.ExpressionBody, context.SemanticModel, enabledNullable),
+				lambdaResult.Value.ExpressionBody,
+				pathParseResult.Value,
+				lambdaReturnTypeResult.Value,
+				context.SemanticModel,
+				enabledNullable),
 			NullableContextEnabled: enabledNullable,
 			MethodType: interceptedMethodTypeResult.Value,
 			IsPublic: true);
@@ -300,6 +306,86 @@ public class BindingSourceGenerator : IIncrementalGenerator
 		}
 
 		return Result<ITypeSymbol>.Success(lambdaParamType);
+	}
+
+	private static SetterOptions DeriveTrailingCastSetter(SetterOptions options, ExpressionSyntax? lambdaBodyExpression, List<IPathPart> path, ITypeSymbol valueType, SemanticModel semanticModel, bool enabledNullable)
+	{
+		if (!options.IsWritable || path.Count == 0 || path[path.Count - 1] is not Cast)
+		{
+			return options;
+		}
+
+		if (path.Count == 1)
+		{
+			return options with { IsWritable = false };
+		}
+
+		// Keep the existing behavior for chains of trailing casts.
+		var target = path[path.Count - 2];
+		if (target is Cast)
+		{
+			return options;
+		}
+
+		var expression = Unwrap(lambdaBodyExpression) switch
+		{
+			CastExpressionSyntax cast => Unwrap(cast.Expression),
+			BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.AsExpression) => Unwrap(binary.Left),
+			_ => null,
+		};
+		if (expression is null)
+		{
+			return options;
+		}
+
+		// The type of the assigned member or element, not the nullable type that `?.` lifts it to
+		while (expression is ConditionalAccessExpressionSyntax conditionalAccess)
+		{
+			expression = conditionalAccess.WhenNotNull;
+		}
+
+		var symbol = semanticModel.GetSymbolInfo(expression).Symbol;
+		var writeSymbol = symbol is IPropertySymbol property ? property.SetMethod : symbol;
+		var member = target is ConditionalAccess conditionalTarget ? conditionalTarget.Part : target;
+
+		// The generated interceptor is outside the source type. Only emit a write when it can reach
+		// the target directly or the path already supports an unsafe accessor for it.
+		if (writeSymbol is { IsStatic: true }
+			|| (writeSymbol is not null
+				&& !semanticModel.Compilation.IsSymbolAccessibleWithin(writeSymbol, semanticModel.Compilation.Assembly)
+				&& member is not MemberAccess { IsSetterAccessible: false }))
+		{
+			return options with { IsWritable = false };
+		}
+
+		// Nullable values are unwrapped by the setter's early return when the member doesn't accept null
+		ITypeSymbol fromType = !options.AcceptsNullValue && valueType is INamedTypeSymbol { ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType
+			? nullableType.TypeArguments[0]
+			: valueType;
+
+		var toType = semanticModel.GetTypeInfo(expression).Type;
+		var conversion = toType is null ? default : semanticModel.Compilation.ClassifyConversion(fromType, toType);
+		if (toType is null || !conversion.Exists || conversion.IsUserDefined)
+		{
+			return options with { IsWritable = false };
+		}
+
+		return options with
+		{
+			ValueConversion = new SetterConversion(
+				toType.CreateTypeDescription(enabledNullable),
+				RequiresTypeCheck: conversion.IsExplicit && (conversion.IsReference || conversion.IsUnboxing)),
+		};
+
+		static ExpressionSyntax? Unwrap(ExpressionSyntax? expression)
+		{
+			while (expression is ParenthesizedExpressionSyntax parenthesized)
+			{
+				expression = parenthesized.Expression;
+			}
+
+			return expression;
+		}
 	}
 
 	private static SetterOptions DeriveSetterOptions(ExpressionSyntax? lambdaBodyExpression, SemanticModel semanticModel, bool enabledNullable)

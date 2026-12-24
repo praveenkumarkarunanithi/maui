@@ -69,4 +69,9 @@ public enum BindingPropertyFlags
 	All = Mode | Converter | ConverterParameter | StringFormat | Source | FallbackValue | TargetNullValue
 }
 
-public sealed record SetterOptions(bool IsWritable, bool AcceptsNullValue = false);
+public sealed record SetterOptions(bool IsWritable, bool AcceptsNullValue = false, SetterConversion? ValueConversion = null);
+
+/// <param name="RequiresTypeCheck">
+/// <see langword="true"/> when the conversion can fail at runtime (a downcast or unboxing), so the setter skips values that don't fit.
+/// </param>
+public sealed record SetterConversion(TypeDescription TargetType, bool RequiresTypeCheck);

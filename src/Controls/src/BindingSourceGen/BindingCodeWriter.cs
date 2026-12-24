@@ -286,7 +286,28 @@ public static class BindingCodeWriter
 				AppendLine('}');
 			}
 
-			var setter = Setter.From(binding.Path, sourceVariableName, assignedValueExpression);
+			IEnumerable<IPathPart> path = binding.Path;
+			var conversion = binding.SetterOptions.ValueConversion;
+			if (conversion is not null)
+			{
+				path = binding.Path.Take(binding.Path.Length - 1);
+				var targetType = conversion.TargetType;
+				if (conversion.RequiresTypeCheck)
+				{
+					var acceptsNull = binding.SetterOptions.AcceptsNullValue && (!targetType.IsValueType || targetType.IsNullable);
+					var pattern = acceptsNull ? $"not (null or {targetType.GlobalName})" : $"not {targetType.GlobalName}";
+					AppendLine($"if ({assignedValueExpression} is {pattern})");
+					AppendLine('{');
+					Indent();
+					AppendLine("return;");
+					Unindent();
+					AppendLine('}');
+				}
+
+				assignedValueExpression = $"({targetType}){assignedValueExpression}";
+			}
+
+			var setter = Setter.From(path, sourceVariableName, assignedValueExpression, useConditionalTargetAccessor: conversion is not null);
 			if (setter.PatternMatchingExpressions.Length > 0)
 			{
 				Append("if (");
@@ -420,6 +441,7 @@ public static class BindingCodeWriter
 		{
 			// Append unsafe accessors as local methods for members with inaccessible accessors
 			var membersWithInaccessibleAccessors = binding.Path.OfType<MemberAccess>().Where(m => m.HasInaccessibleAccessor);
+			var castTarget = binding.SetterOptions.ValueConversion is not null ? binding.Path[binding.Path.Length - 2] : null;
 
 			foreach (var member in membersWithInaccessibleAccessors)
 			{
@@ -432,9 +454,13 @@ public static class BindingCodeWriter
 					throw new InvalidOperationException($"Member '{member.MemberName}' with inaccessible accessor must have MemberType and ContainingType populated.");
 				}
 
+				var memberTypeName = ReferenceEquals(member, castTarget)
+					? member.MemberType.ToString()
+					: member.MemberType.GlobalName;
+
 				if (member.Kind == AccessorKind.Field)
 				{
-					AppendUnsafeFieldAccessor(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+					AppendUnsafeFieldAccessor(member.MemberName, memberTypeName, member.ContainingType.GlobalName);
 				}
 				else if (member.Kind == AccessorKind.Property)
 				{
@@ -445,13 +471,12 @@ public static class BindingCodeWriter
 					{
 						// we don't need the unsafe getter if the item is the very last part of the path
 						// because we don't need to access its value while constructing the handlers array
-						AppendUnsafePropertyGetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertyGetAccessors(member.MemberName, memberTypeName, member.ContainingType.GlobalName);
 					}
 
 					if (!member.IsSetterAccessible && isLastPart && binding.SetterOptions.IsWritable)
 					{
-						// We only need the unsafe setter if the item is the very last part of the path
-						AppendUnsafePropertySetAccessors(member.MemberName, member.MemberType.GlobalName, member.ContainingType.GlobalName);
+						AppendUnsafePropertySetAccessors(member.MemberName, memberTypeName, member.ContainingType.GlobalName);
 					}
 				}
 				else
@@ -460,6 +485,20 @@ public static class BindingCodeWriter
 				}
 			}
 
+			var assignedPart = castTarget is ConditionalAccess { Part: var innerPart } ? innerPart : castTarget;
+			if (assignedPart is MemberAccess { IsSetterAccessible: false, MemberType: { } memberType, ContainingType: { } containingType } assignedMember)
+			{
+				if (assignedMember.Kind == AccessorKind.Property)
+				{
+					AppendBlankLine();
+					AppendUnsafePropertySetAccessors(assignedMember.MemberName, memberType.ToString(), containingType.GlobalName);
+				}
+				else if (assignedMember.Kind == AccessorKind.Field && castTarget is ConditionalAccess)
+				{
+					AppendBlankLine();
+					AppendUnsafeFieldAccessor(assignedMember.MemberName, memberType.ToString(), containingType.GlobalName);
+				}
+			}
 		}
 
 		private void AppendUnsafeFieldAccessor(string fieldName, string memberType, string containingType)

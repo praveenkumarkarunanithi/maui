@@ -54,6 +54,194 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 		}
 
+#nullable enable
+		[Fact]
+		// https://github.com/dotnet/maui/issues/42315
+		public void TrailingExplicitCastWritesToSource()
+		{
+			var vm = new TrailingCastViewModel();
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, static (TrailingCastViewModel vm) => (string)vm.Any);
+
+			entry.Text = "edited";
+
+			Assert.Equal("edited", vm.Any);
+		}
+
+		[Fact]
+		public void TrailingAsCastWritesToSource()
+		{
+			var vm = new TrailingCastViewModel();
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, static (TrailingCastViewModel vm) => vm.Any as string);
+
+			entry.Text = "edited";
+
+			Assert.Equal("edited", vm.Any);
+		}
+
+		[Fact]
+		public void TrailingValueTypeCastFromObjectWritesToSource()
+		{
+			var vm = new TrailingCastViewModel();
+			var picker = new Picker { BindingContext = vm, ItemsSource = new[] { "a", "b", "c" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, static (TrailingCastViewModel vm) => (int)vm.AnyNumber);
+
+			picker.SelectedIndex = 2;
+
+			Assert.Equal(2, vm.AnyNumber);
+		}
+
+		[Fact]
+		public void TrailingNumericCastConvertsBackToSourceType()
+		{
+			var vm = new TrailingCastViewModel();
+			var slider = new Slider { Maximum = 10, BindingContext = vm };
+			slider.SetBinding(Slider.ValueProperty, static (TrailingCastViewModel vm) => (double)vm.Number);
+
+			slider.Value = 3;
+
+			Assert.Equal(3, vm.Number);
+		}
+
+		[Fact]
+		public void TrailingEnumCastConvertsBackToSourceType()
+		{
+			var vm = new TrailingCastViewModel();
+			var picker = new Picker { BindingContext = vm, ItemsSource = new[] { "a", "b", "c" } };
+			picker.SetBinding(Picker.SelectedIndexProperty, static (TrailingCastViewModel vm) => (int)vm.Choice);
+
+			picker.SelectedIndex = 2;
+
+			Assert.Equal(TrailingCastChoice.Third, vm.Choice);
+		}
+
+		[Fact]
+		public void TrailingUpcastSkipsValuesTheSourceCannotHold()
+		{
+			var vm = new TrailingCastViewModel();
+			var pet = new TrailingCastPet();
+			var target = new TrailingCastObjectTarget { BindingContext = vm };
+			target.SetBinding(TrailingCastObjectTarget.ValueProperty, static (TrailingCastViewModel vm) => (object?)vm.SelectedPet);
+
+			target.Value = pet;
+			Assert.Same(pet, vm.SelectedPet);
+
+			target.Value = "not a pet";
+			Assert.Same(pet, vm.SelectedPet);
+
+			target.Value = null;
+			Assert.Null(vm.SelectedPet);
+		}
+
+		[Fact]
+		public void BindingCreateWithTrailingCastWritesToSource()
+		{
+			var vm = new TrailingCastViewModel();
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, Binding.Create(static (TrailingCastViewModel vm) => (string)vm.Any, BindingMode.OneWayToSource));
+
+			entry.Text = "edited";
+
+			Assert.Equal("edited", vm.Any);
+		}
+
+		[Fact]
+		public void CastInMiddleOfPathStillWritesToSource()
+		{
+			var vm = new TrailingCastViewModel();
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, static (TrailingCastViewModel vm) => ((TrailingCastChild)vm.AnyChild).Name);
+
+			entry.Text = "edited";
+
+			Assert.Equal("edited", ((TrailingCastChild)vm.AnyChild).Name);
+		}
+
+		[Fact]
+		public void TrailingIndexerCastWritesToSource()
+		{
+			var vm = new TrailingCastViewModel();
+			var entry = new Entry { BindingContext = vm };
+			entry.SetBinding(Entry.TextProperty, static (TrailingCastViewModel vm) => (string)vm.Values["name"]);
+
+			entry.Text = "edited";
+
+			Assert.Equal("edited", vm.Values["name"]);
+		}
+
+		[Fact]
+		public void TrailingCastWritesThroughNullableValueTypeMemberWithPrivateSetter()
+		{
+			var vm = new TrailingCastViewModel();
+			var picker = new Picker { BindingContext = vm, ItemsSource = new[] { "a", "b", "c" } };
+#pragma warning disable CS8629 // The getter deliberately unwraps a nullable member.
+			picker.SetBinding(Picker.SelectedIndexProperty, static (TrailingCastViewModel vm) => (int)vm.PrivateNumber);
+#pragma warning restore CS8629
+
+			picker.SelectedIndex = 2;
+
+			Assert.Equal(2, vm.PrivateNumber);
+		}
+
+		[Fact]
+		public void TrailingCastWritesThroughConditionalValueTypeMember()
+		{
+			var vm = new TrailingCastViewModel();
+			var target = new TrailingCastObjectTarget { BindingContext = vm };
+			target.SetBinding(TrailingCastObjectTarget.ValueProperty, static (TrailingCastViewModel vm) => (object?)vm.Nested?.Count);
+
+			target.Value = 7;
+
+			Assert.Equal(7, vm.Nested!.Count);
+		}
+		internal class TrailingCastViewModel
+		{
+			public object Any { get; set; } = "start";
+			public object AnyNumber { get; set; } = 1;
+			public int Number { get; set; } = 1;
+			public TrailingCastChoice Choice { get; set; } = TrailingCastChoice.Second;
+			public TrailingCastPet? SelectedPet { get; set; }
+			public object AnyChild { get; set; } = new TrailingCastChild();
+			public Dictionary<string, object> Values { get; } = new() { ["name"] = "start" };
+			public int? PrivateNumber { get; private set; } = 1;
+			public TrailingCastNested? Nested { get; set; } = new TrailingCastNested();
+		}
+
+		internal enum TrailingCastChoice
+		{
+			First,
+			Second,
+			Third,
+		}
+
+		internal class TrailingCastPet
+		{
+		}
+
+		internal class TrailingCastObjectTarget : View
+		{
+			public static readonly BindableProperty ValueProperty =
+				BindableProperty.Create(nameof(Value), typeof(object), typeof(TrailingCastObjectTarget), null, BindingMode.TwoWay);
+
+			public object? Value
+			{
+				get => GetValue(ValueProperty);
+				set => SetValue(ValueProperty, value);
+			}
+		}
+
+		internal class TrailingCastChild
+		{
+			public string Name { get; set; } = "start";
+		}
+
+		internal class TrailingCastNested
+		{
+			public int Count { get; set; } = 1;
+		}
+#nullable restore
+
 		[Fact]
 		public void InvalidCtor()
 		{

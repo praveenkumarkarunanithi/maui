@@ -657,7 +657,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value"),
 					new Cast(new TypeDescription("string")),
 				]),
-				SetterOptions: new(IsWritable: true),
+				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("object"), RequiresTypeCheck: false)),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -688,7 +688,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value"),
 					new Cast(new TypeDescription("string")),
 				]),
-				SetterOptions: new(IsWritable: true),
+				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("object"), RequiresTypeCheck: false)),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -835,7 +835,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value", IsValueType: true),
 					new Cast(new TypeDescription("int", IsNullable: true, IsValueType: true)),
 				]),
-				SetterOptions: new(IsWritable: true),
+				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("int", IsValueType: true), RequiresTypeCheck: false)),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -867,7 +867,7 @@ public class BindingRepresentationGenTests
 					new MemberAccess("Value", IsValueType: true),
 					new Cast(new TypeDescription("int", IsValueType: true)),
 				]),
-				SetterOptions: new(IsWritable: true),
+				SetterOptions: new(IsWritable: true, ValueConversion: new(new TypeDescription("int", IsValueType: true), RequiresTypeCheck: false)),
 				NullableContextEnabled: true,
 				MethodType: InterceptedMethodType.SetBinding);
 
@@ -1152,5 +1152,104 @@ public class BindingRepresentationGenTests
 			MethodType: InterceptedMethodType.SetBinding);
 
 		AssertExtensions.BindingsAreEqual(expectedBinding, codeGeneratorResult);
+	}
+
+	[Fact]
+	public void GenerateBindingWhenGetterEndsWithUpcastRequiresTypeCheckInSetter()
+	{
+		var source = """
+        using Microsoft.Maui.Controls;
+        var label = new Label();
+        label.SetBinding(Label.BindingContextProperty, static (Foo f) => (object?)f.Pet);
+
+        class Foo
+        {
+            public Pet? Pet { get; set; }
+        }
+
+        class Pet
+        {
+        }
+        """;
+
+		var codeGeneratorResult = SourceGenHelpers.Run(source);
+
+		Assert.Empty(codeGeneratorResult.SourceCompilationDiagnostics);
+		Assert.Empty(codeGeneratorResult.GeneratedCodeCompilationDiagnostics);
+		Assert.Equal(
+			new SetterOptions(IsWritable: true, AcceptsNullValue: true, ValueConversion: new(new TypeDescription("global::Pet", IsNullable: true), RequiresTypeCheck: true)),
+			codeGeneratorResult.Binding?.SetterOptions);
+	}
+
+	[Fact]
+	public void GenerateBindingWhenGetterEndsWithOneWayUserDefinedConversionIsNotWritable()
+	{
+		var source = """
+        using Microsoft.Maui.Controls;
+        var label = new Label();
+        label.SetBinding(Label.TextProperty, static (Foo f) => (string)f.Value);
+
+        class Foo
+        {
+            public Bar Value { get; set; } = new Bar();
+        }
+
+        class Bar
+        {
+            public static explicit operator string(Bar bar) => "bar";
+        }
+        """;
+
+		var codeGeneratorResult = SourceGenHelpers.Run(source);
+
+		Assert.Empty(codeGeneratorResult.GeneratedCodeCompilationDiagnostics);
+		Assert.Equal(new SetterOptions(IsWritable: false), codeGeneratorResult.Binding?.SetterOptions);
+	}
+
+	[Theory]
+	[InlineData("(object)f[0]")]
+	[InlineData("(object?)f?[0]")]
+	[InlineData("(object?)f?.Value")]
+	public void TrailingCastDoesNotGenerateInaccessibleDirectAssignment(string getter)
+	{
+		var source = $$"""
+        using Microsoft.Maui.Controls;
+        var label = new Label();
+        label.SetBinding(Label.BindingContextProperty, static (Foo f) => {{getter}}, BindingMode.OneWay);
+
+        class Foo
+        {
+            public string Value { get; private set; } = "start";
+            public string this[int index] { get => Value; private set => Value = value; }
+        }
+        """;
+
+		var result = SourceGenHelpers.Run(source);
+
+		Assert.Empty(result.SourceCompilationDiagnostics);
+		Assert.Empty(result.GeneratedCodeCompilationDiagnostics);
+		Assert.False(result.Binding?.SetterOptions.IsWritable);
+	}
+
+	[Fact]
+	public void TrailingCastWithoutAnAssignmentTargetIsNotWritable()
+	{
+		var source = """
+        using Microsoft.Maui.Controls;
+        using static Foo;
+        var label = new Label();
+        label.SetBinding(Label.BindingContextProperty, static (Foo f) => (object)Text, BindingMode.OneWay);
+
+        class Foo
+        {
+            public static string Text = "start";
+        }
+        """;
+
+		var result = SourceGenHelpers.Run(source);
+
+		Assert.Empty(result.SourceCompilationDiagnostics);
+		Assert.Empty(result.GeneratedCodeCompilationDiagnostics);
+		Assert.False(result.Binding?.SetterOptions.IsWritable);
 	}
 }
